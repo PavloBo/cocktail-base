@@ -87,7 +87,8 @@ describe('маршруты и язык', () => {
     const { router } = renderApp('/ru/about')
     const input = screen.getAllByRole('combobox', { name: 'Поиск коктейлей' })[0]
     await user.type(input, 'мохито{Enter}')
-    expect(router.state.location.pathname).toBe('/ru/cocktails')
+    // Маршрут каталога ленивый — адрес меняется после загрузки чанка.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ru/cocktails'))
     expect(router.state.location.search).toBe('?q=%D0%BC%D0%BE%D1%85%D0%B8%D1%82%D0%BE')
   })
 

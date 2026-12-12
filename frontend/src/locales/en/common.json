@@ -17,7 +17,8 @@
     "cocktailsGroup": "Cocktails",
     "ingredientsGroup": "Ingredients",
     "noResults": "Nothing found",
-    "showAll": "All results for “{{q}}”"
+    "showAll": "All results for “{{q}}”",
+    "headerLabel": "Site search"
   },
   "language": {
     "label": "Language"
@@ -56,7 +57,8 @@
     "nonAlcoholic": "Alcohol-free",
     "random": "Can't decide?",
     "randomButton": "Random cocktail",
-    "showAll": "See all"
+    "showAll": "See all",
+    "newest": "Newest"
   },
   "comingSoon": {
     "title": "Coming soon",
@@ -136,7 +138,9 @@
     "label": "Pages",
     "prev": "Previous",
     "next": "Next",
-    "page": "Page {{page}} of {{total}}"
+    "page": "Page {{page}} of {{total}}",
+    "outOfRange": "This page doesn't exist — there are fewer results.",
+    "first": "Go to the first page"
   },
   "cocktail": {
     "ingredients": "Ingredients",

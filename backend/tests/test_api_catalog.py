@@ -558,3 +558,57 @@ def test_search_word_start_ranks_above_middle(api: TestClient, db: Session) -> N
     assert (
         cocktails.index("tonicity") < cocktails.index("gin-and-tonic") < cocktails.index("atonic")
     )
+
+
+def test_catalog_text_filter_exact_before_fuzzy(api: TestClient, db: Session) -> None:
+    for slug, name in [("whiskey-sour-x", "Whiskey Sour X"), ("funk-and-soul", "Funk and Soul")]:
+        cocktail = Cocktail(slug=slug)
+        cocktail.translations["en"] = CocktailTranslation(locale="en", name=name)
+        db.add(cocktail)
+    db.flush()
+    # Есть точные совпадения — похожие по триграммам («Soul») в каталог не попадают.
+    found = slugs(get(api, "/cocktails", q="sour", sort="name"))
+    assert "whiskey-sour-x" in found
+    assert "funk-and-soul" not in found
+    # Точных нет — опечатка находит похожее.
+    assert "funk-and-soul" in slugs(get(api, "/cocktails", q="funk and sooul"))
+    # Подсказки по-прежнему нечёткие.
+    cocktails, _ = search(api, "sour")
+    assert "whiskey-sour-x" in cocktails
+
+
+def test_catalog_relevance_without_query_falls_back(api: TestClient) -> None:
+    by_relevance = get(api, "/cocktails", sort="relevance", include_alcoholic=True)
+    assert slugs(by_relevance) == slugs(get(api, "/cocktails", include_alcoholic=True))
+
+
+def test_catalog_text_filter_combines_with_filters(api: TestClient) -> None:
+    body = get(api, "/cocktails", q="mojito", ingredient="white-rum", include_alcoholic=True)
+    assert slugs(body) == ["mojito"]
+    assert (
+        get(api, "/cocktails", q="mojito", ingredient="kahlua", include_alcoholic=True)["total"]
+        == 0
+    )
+
+
+def test_random_and_ingredient_top_hide_alcoholic(api: TestClient) -> None:
+    for _ in range(10):
+        assert not get(api, "/cocktails/random")["is_alcoholic"]
+    mint = get(api, "/ingredients/mint")
+    assert mint["cocktails"]
+    assert not any(c["is_alcoholic"] for c in mint["cocktails"])
+    assert mint["cocktail_count"] == get(api, "/cocktails", ingredient="mint")["total"]
+    assert (
+        get(api, "/ingredients/mint", include_alcoholic=True)["cocktail_count"]
+        > mint["cocktail_count"]
+    )
+
+
+def test_ingredient_list_by_slug(api: TestClient) -> None:
+    assert sorted(slugs(get(api, "/ingredients", slug=["lime", "mint"]))) == ["lime", "mint"]
+    # Без 18+ алкогольный ингредиент не отдаётся и так.
+    assert slugs(get(api, "/ingredients", slug=["white-rum"])) == []
+    assert slugs(get(api, "/ingredients", slug=["white-rum"], include_alcoholic=True)) == [
+        "white-rum"
+    ]
+    assert api.get(API + "/ingredients", params={"slug": "Bad Slug"}).status_code == 422

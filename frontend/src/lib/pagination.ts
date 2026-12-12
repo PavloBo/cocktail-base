@@ -10,3 +10,8 @@ export function pageWindow(page: number, pageCount: number): (number | 'gap')[] 
   }
   return result
 }
+
+/** Есть результаты, но на запрошенной странице пусто. */
+export function isOutOfRange(data: { total: number; items: unknown[] }, page: number): boolean {
+  return page > 1 && data.items.length === 0 && data.total > 0
+}

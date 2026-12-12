@@ -9,13 +9,14 @@
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Literal
 
 from sqlalchemy import (
     ColumnElement,
     Select,
+    Subquery,
     and_,
     case,
     distinct,
@@ -184,11 +185,14 @@ class CocktailFilters:
     difficulties: Sequence[int] = field(default_factory=tuple)
     ingredients: Sequence[str] = field(default_factory=tuple)
     query: str | None = None
+    # Нечёткое совпадение (триграммы) вдобавок к подстроке. Каталог сначала ищет без него:
+    # иначе «sour» находит «Funk and Soul»; триграммы — только если точных нет (опечатка).
+    fuzzy: bool = True
 
 
-def query_scores(query: str) -> Select:
+def query_scores(query: str, *, fuzzy: bool = True) -> Select:
     """(cocktail_id, score) коктейлей, у которых название на любом языке совпало с q."""
-    condition, score = name_match_score(CocktailTranslation.name, query)
+    condition, score = name_match_score(CocktailTranslation.name, query, fuzzy=fuzzy)
     return (
         select(CocktailTranslation.cocktail_id, func.max(score).label("score"))
         .where(condition)
@@ -196,7 +200,9 @@ def query_scores(query: str) -> Select:
     )
 
 
-def filtered_cocktails(filters: CocktailFilters) -> Select[tuple[Cocktail]]:
+def filtered_cocktails(filters: CocktailFilters) -> tuple[Select[tuple[Cocktail]], Subquery | None]:
+    """Запрос коктейлей по фильтрам и подзапрос оценок совпадения с q (если q задан):
+    он и фильтрует (JOIN), и годится для сортировки по релевантности — считается один раз."""
     stmt = select(Cocktail).where(visible_cocktail(filters.include_alcoholic))
     if filters.alcoholic is not None:
         stmt = stmt.where(Cocktail.is_alcoholic.is_(filters.alcoholic))
@@ -224,12 +230,6 @@ def filtered_cocktails(filters: CocktailFilters) -> Select[tuple[Cocktail]]:
                 .having(func.count(distinct(Tag.slug)) == len(tags))
             )
         )
-    if filters.query:
-        stmt = stmt.where(
-            Cocktail.id.in_(
-                query_scores(filters.query).with_only_columns(CocktailTranslation.cocktail_id)
-            )
-        )
     ingredients = list(dict.fromkeys(filters.ingredients))
     if ingredients:
         stmt = stmt.where(
@@ -241,7 +241,12 @@ def filtered_cocktails(filters: CocktailFilters) -> Select[tuple[Cocktail]]:
                 .having(func.count(distinct(Ingredient.slug)) == len(ingredients))
             )
         )
-    return stmt
+    scores = None
+    if filters.query:
+        # GROUP BY cocktail_id в подзапросе — не больше одной строки на коктейль.
+        scores = query_scores(filters.query, fuzzy=filters.fuzzy).subquery("scores")
+        stmt = stmt.join(scores, scores.c.cocktail_id == Cocktail.id)
+    return stmt, scores
 
 
 def cocktail_list_options() -> tuple:
@@ -278,8 +283,15 @@ def list_cocktails(
     offset: int,
     limit: int,
 ) -> tuple[list[CocktailSummary], int]:
-    stmt = filtered_cocktails(filters)
-    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    if filters.query:
+        stmt, scores = filtered_cocktails(replace(filters, fuzzy=False))
+        total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        if total == 0:
+            stmt, scores = filtered_cocktails(replace(filters, fuzzy=True))
+            total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    else:
+        stmt, scores = filtered_cocktails(filters)
+        total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
 
     if sort == "name":
         stmt, name = translated_name_order(
@@ -288,11 +300,8 @@ def list_cocktails(
         stmt = stmt.order_by(name, Cocktail.id)
     elif sort == "newest":
         stmt = stmt.order_by(Cocktail.created_at.desc(), Cocktail.id.desc())
-    elif sort == "relevance" and filters.query:
-        scores = query_scores(filters.query).subquery()
-        stmt = stmt.join(scores, scores.c.cocktail_id == Cocktail.id).order_by(
-            scores.c.score.desc(), Cocktail.popularity.desc(), Cocktail.id
-        )
+    elif sort == "relevance" and scores is not None:
+        stmt = stmt.order_by(scores.c.score.desc(), Cocktail.popularity.desc(), Cocktail.id)
     else:
         stmt = stmt.order_by(Cocktail.popularity.desc(), Cocktail.id)
 
@@ -351,7 +360,7 @@ def get_cocktail(db: Session, slug: str, *, locale: str, include_alcoholic: bool
 
 def random_cocktail(db: Session, filters: CocktailFilters, *, locale: str) -> CocktailDetail:
     cocktail = db.scalar(
-        filtered_cocktails(filters)
+        filtered_cocktails(filters)[0]
         .order_by(func.random())
         .limit(1)
         .options(*cocktail_detail_options())
@@ -411,8 +420,11 @@ def list_ingredients(
     locale: str,
     offset: int,
     limit: int,
+    slugs: Sequence[str] = (),
 ) -> tuple[list[IngredientSummary], int]:
     stmt = select(Ingredient).where(visible_ingredient(include_alcoholic))
+    if slugs:
+        stmt = stmt.where(Ingredient.slug.in_(slugs))
     if alcoholic is not None:
         stmt = stmt.where(Ingredient.is_alcoholic.is_(alcoholic))
     if categories:
@@ -563,7 +575,7 @@ def escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def name_match_score(name_column: ColumnElement[str], query: str) -> tuple:
+def name_match_score(name_column: ColumnElement[str], query: str, *, fuzzy: bool = True) -> tuple:
     """(условие совпадения, оценка) для нечёткого поиска по названию на любом языке.
 
     Совпадение — подстрока или похожесть по триграммам (опечатки: «margarta» → Margarita).
@@ -574,10 +586,9 @@ def name_match_score(name_column: ColumnElement[str], query: str) -> tuple:
     needle = normalize_query(query)
     pattern = escape_like(needle)
     q = literal(needle)
-    condition = or_(
-        normalized.like(f"%{pattern}%", escape="\\"),
-        normalized.op("%")(q),
-        q.op("<%")(normalized),
+    substring = normalized.like(f"%{pattern}%", escape="\\")
+    condition = (
+        or_(substring, normalized.op("%")(q), q.op("<%")(normalized)) if fuzzy else substring
     )
     score = case(
         (normalized.like(f"{pattern}%", escape="\\"), 3.0),

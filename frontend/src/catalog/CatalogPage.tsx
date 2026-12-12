@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { AgeGated } from '../age-gate/AgeGated'
 import { useAgeGate } from '../age-gate/context'
-import { useCocktails } from '../api/catalog'
+import { useCocktails, useIngredients } from '../api/catalog'
 import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { CocktailGrid } from '../components/CocktailCard'
 import { Pagination } from '../components/Pagination'
+import { PageOutOfRange } from '../components/PageOutOfRange'
+import { isOutOfRange } from '../lib/pagination'
 import { Loading, LoadError } from '../components/QueryState'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { FilterPanel } from './FilterPanel'
@@ -16,6 +18,7 @@ import {
   filtersToApiParams,
   filtersToSearchParams,
   hasActiveFilters,
+  hasQuery,
   PAGE_SIZE,
   parseFilters,
   type CatalogFilters,
@@ -29,14 +32,17 @@ export function CatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const filters = parseFilters(searchParams)
   const { includeAlcoholic } = useAgeGate()
-  const cocktails = useCocktails(filtersToApiParams(filters))
+  // «Только алкогольные» без 18+ — заведомо пусто: не спрашиваем, показываем гейт.
+  const wantsAlcoholOnly = filters.alcoholic === true && !includeAlcoholic
+  const cocktails = useCocktails(filtersToApiParams(filters), { enabled: !wantsAlcoholOnly })
+  // Названия для чипов ингредиентов — одним лёгким запросом списка.
+  const chips = useIngredients(
+    { slug: filters.ingredients, page_size: 10 },
+    { enabled: filters.ingredients.length > 0, keepPrevious: false },
+  )
+  const chipNames = new Map((chips.data?.items ?? []).map((item) => [item.slug, item.name]))
   const [showFilters, setShowFilters] = useState(false)
   const ids = { search: useId(), sort: useId(), panel: useId() }
-
-  const update = (next: Partial<CatalogFilters>, { replace = false } = {}) => {
-    // Любая смена фильтра возвращает на первую страницу.
-    setSearchParams(filtersToSearchParams({ ...filters, page: 1, ...next }), { replace })
-  }
 
   // Поле поиска: печатаем свободно, в URL — с задержкой и без засорения истории.
   // Если q в URL поменялся извне (поиск в шапке, «назад»), поле подхватывает его.
@@ -57,13 +63,24 @@ export function CatalogPage() {
     }, 300)
   }
 
+  /** Записывает фильтры в URL. Набранный, но ещё не отправленный текст поиска
+   * уходит вместе с ними — иначе таймер потом перезапишет страницу или фильтр. */
+  const commit = (next: Partial<CatalogFilters>, { replace = false } = {}) => {
+    window.clearTimeout(timer.current)
+    setSearchParams(filtersToSearchParams({ ...filters, q: draft.text, ...next }), { replace })
+  }
+  // Любая смена фильтра возвращает на первую страницу.
+  const update = (next: Partial<CatalogFilters>) => commit({ page: 1, ...next })
+  const goToPage = (page: number, options?: { replace?: boolean }) => {
+    commit({ page }, options)
+    window.scrollTo({ top: 0 })
+  }
+
   const pageCount = cocktails.data ? Math.ceil(cocktails.data.total / PAGE_SIZE) : 0
   const sort = effectiveSort(filters)
-  const sorts: Sort[] =
-    filters.q.trim().length >= 2
-      ? ['relevance', 'popular', 'name', 'newest']
-      : ['popular', 'name', 'newest']
-  const wantsAlcoholOnly = filters.alcoholic === true && !includeAlcoholic
+  const sorts: Sort[] = hasQuery(filters)
+    ? ['relevance', 'popular', 'name', 'newest']
+    : ['popular', 'name', 'newest']
 
   return (
     <div>
@@ -130,6 +147,7 @@ export function CatalogPage() {
             <IngredientChip
               key={slug}
               slug={slug}
+              name={chipNames.get(slug)}
               onRemove={() =>
                 update({ ingredients: filters.ingredients.filter((s) => s !== slug) })
               }
@@ -144,13 +162,14 @@ export function CatalogPage() {
           aria-label={t('catalog.filters')}
           className={`${showFilters ? '' : 'hidden'} md:block`}
         >
-          <FilterPanel filters={filters} onChange={(next) => update(next)} />
+          <FilterPanel filters={filters} onChange={update} />
           {hasActiveFilters(filters) && (
             <button
               type="button"
               className="link mt-4 text-sm"
               onClick={() => {
                 window.clearTimeout(timer.current)
+                setDraft({ text: '', source: '' })
                 setSearchParams(filtersToSearchParams(EMPTY_FILTERS))
               }}
             >
@@ -166,19 +185,14 @@ export function CatalogPage() {
             <Loading />
           ) : cocktails.isError ? (
             <LoadError onRetry={() => void cocktails.refetch()} />
+          ) : isOutOfRange(cocktails.data, filters.page) ? (
+            <PageOutOfRange onFirst={() => goToPage(1, { replace: true })} />
           ) : cocktails.data.items.length === 0 ? (
             <p className="py-12 text-center text-muted">{t('catalog.empty')}</p>
           ) : (
             <div className={cocktails.isPlaceholderData ? 'opacity-60 transition-opacity' : ''}>
-              <CocktailGrid cocktails={cocktails.data.items} />
-              <Pagination
-                page={filters.page}
-                pageCount={pageCount}
-                onChange={(page) => {
-                  setSearchParams(filtersToSearchParams({ ...filters, page }))
-                  window.scrollTo({ top: 0 })
-                }}
-              />
+              <CocktailGrid cocktails={cocktails.data.items} headingLevel={2} />
+              <Pagination page={filters.page} pageCount={pageCount} onChange={goToPage} />
             </div>
           )}
         </section>

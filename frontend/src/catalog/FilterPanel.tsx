@@ -50,7 +50,7 @@ const TAG_KINDS: TagKind[] = ['flavor', 'occasion', 'style']
 export function FilterPanel({ filters, onChange }: Props) {
   const { t } = useTranslation()
   const id = useId()
-  const { status, requestConfirmation } = useAgeGate()
+  const { status, includeAlcoholic, requestConfirmation } = useAgeGate()
   const tags = useTags()
   const glasses = useGlasses()
   const methods = useMethods()
@@ -83,29 +83,32 @@ export function FilterPanel({ filters, onChange }: Props) {
         ))}
       </Group>
 
-      <Group title={t('catalog.strength')}>
-        <Chip
-          type="radio"
-          name={`${id}-strength`}
-          checked={filters.strength === null}
-          onChange={() => onChange({ strength: null })}
-        >
-          {t('catalog.strengthAny')}
-        </Chip>
-        {STRENGTHS.map((strength) => (
+      {/* Крепость — только про алкогольные: без 18+ и для «Безалкогольных» прячем. */}
+      {(filters.strength !== null || (includeAlcoholic && filters.alcoholic !== false)) && (
+        <Group title={t('catalog.strength')}>
           <Chip
-            key={strength}
             type="radio"
             name={`${id}-strength`}
-            checked={filters.strength === strength}
-            onChange={() => onChange({ strength })}
+            checked={filters.strength === null}
+            onChange={() => onChange({ strength: null })}
           >
-            {t(
-              `catalog.strength${strength[0].toUpperCase()}${strength.slice(1)}` as 'catalog.strengthLight',
-            )}
+            {t('catalog.strengthAny')}
           </Chip>
-        ))}
-      </Group>
+          {STRENGTHS.map((strength) => (
+            <Chip
+              key={strength}
+              type="radio"
+              name={`${id}-strength`}
+              checked={filters.strength === strength}
+              onChange={() => onChange({ strength })}
+            >
+              {t(
+                `catalog.strength${strength[0].toUpperCase()}${strength.slice(1)}` as 'catalog.strengthLight',
+              )}
+            </Chip>
+          ))}
+        </Group>
+      )}
 
       {TAG_KINDS.map((kind) => {
         const items = (tags.data ?? []).filter((tag) => tag.kind === kind)

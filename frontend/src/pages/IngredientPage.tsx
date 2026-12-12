@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { useIngredient } from '../api/catalog'
@@ -17,6 +18,7 @@ export function IngredientPage() {
   return (
     <DetailState
       isPending={ingredient.isPending}
+      hasData={ingredient.data !== undefined}
       error={ingredient.error}
       onRetry={() => void ingredient.refetch()}
     >
@@ -28,6 +30,7 @@ export function IngredientPage() {
 function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
   const { t } = useTranslation()
   const language = useLanguage()
+  const ids = { substitutes: useId(), cocktails: useId() }
   const allCocktails = `${localePath(language, '/cocktails')}?ingredient=${ingredient.slug}`
 
   return (
@@ -84,8 +87,8 @@ function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
             <p className="max-w-prose whitespace-pre-line">{ingredient.description}</p>
           )}
           {ingredient.substitutes.length > 0 && (
-            <section aria-labelledby="substitutes-title">
-              <h2 id="substitutes-title" className="text-lg font-semibold">
+            <section aria-labelledby={ids.substitutes}>
+              <h2 id={ids.substitutes} className="text-lg font-semibold">
                 {t('ingredient.substitutes')}
               </h2>
               <ul className="mt-2 flex flex-col gap-1">
@@ -106,9 +109,9 @@ function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
         </div>
       </div>
 
-      <section aria-labelledby="with-ingredient-title">
+      <section aria-labelledby={ids.cocktails}>
         <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 id="with-ingredient-title" className="text-xl font-semibold">
+          <h2 id={ids.cocktails} className="text-xl font-semibold">
             {t('ingredient.cocktails')}
           </h2>
           {ingredient.cocktail_count > ingredient.cocktails.length && (

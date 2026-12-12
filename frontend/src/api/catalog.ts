@@ -2,6 +2,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useAgeGate } from '../age-gate/context'
 import { useLanguage } from '../i18n/useLanguage'
 import { apiGet, type Page, type QueryParams } from './client'
+
+/** Как SEARCH_MIN_LENGTH в API: короче — не ищем. */
+export const MIN_QUERY_LENGTH = 2
 import type {
   Category,
   CocktailDetail,
@@ -49,12 +52,12 @@ export interface CocktailListParams {
   page_size?: number
 }
 
-export function useCocktails(params: CocktailListParams) {
+export function useCocktails(params: CocktailListParams, { enabled = true } = {}) {
   return useCatalogQuery<Page<CocktailSummary>>(
     'cocktails',
     '/cocktails',
     { ...params },
-    { keepPrevious: true },
+    { enabled, keepPrevious: true },
   )
 }
 
@@ -62,17 +65,21 @@ export function useCocktail(slug: string) {
   return useCatalogQuery<CocktailDetail>('cocktail', `/cocktails/${encodeURIComponent(slug)}`)
 }
 
-export function useIngredients(params: {
-  category?: string[]
-  alcoholic?: boolean
-  page?: number
-  page_size?: number
-}) {
+export function useIngredients(
+  params: {
+    category?: string[]
+    slug?: string[]
+    alcoholic?: boolean
+    page?: number
+    page_size?: number
+  },
+  { enabled = true, keepPrevious = true } = {},
+) {
   return useCatalogQuery<Page<IngredientSummary>>(
     'ingredients',
     '/ingredients',
     { ...params },
-    { keepPrevious: true },
+    { enabled, keepPrevious },
   )
 }
 
@@ -86,7 +93,7 @@ export function useSearch(q: string) {
     'search',
     '/search',
     { q: trimmed, limit: 5 },
-    { enabled: trimmed.length >= 2, keepPrevious: true },
+    { enabled: trimmed.length >= MIN_QUERY_LENGTH, keepPrevious: true },
   )
 }
 

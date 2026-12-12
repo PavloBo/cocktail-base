@@ -18,6 +18,9 @@ import {
 } from '../lib/units'
 import { useUnitSystem } from '../lib/useUnitSystem'
 
+/** Без количества «по вкусу» звучит странно: лёд просто кладут. */
+const NO_AMOUNT_HINT = new Set(['ice', 'crushed-ice', 'ice-cubes'])
+
 export function CocktailPage() {
   const { slug = '' } = useParams()
   const cocktail = useCocktail(slug)
@@ -25,10 +28,12 @@ export function CocktailPage() {
   return (
     <DetailState
       isPending={cocktail.isPending}
+      hasData={cocktail.data !== undefined}
       error={cocktail.error}
       onRetry={() => void cocktail.refetch()}
     >
-      {() => <CocktailView cocktail={cocktail.data!} />}
+      {/* key: при переходе на другой коктейль порции начинаются заново. */}
+      {() => <CocktailView key={cocktail.data!.slug} cocktail={cocktail.data!} />}
     </DetailState>
   )
 }
@@ -38,7 +43,13 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
   const language = useLanguage()
   const [servings, setServings] = useState(1)
   const [system, setSystem] = useUnitSystem()
-  const ids = { servings: useId(), units: useId() }
+  const ids = {
+    servings: useId(),
+    units: useId(),
+    ingredients: useId(),
+    steps: useId(),
+    description: useId(),
+  }
 
   const facts = [
     cocktail.glass && [t('cocktail.glass'), cocktail.glass.name],
@@ -60,7 +71,7 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
         <Picture
           src={cocktailImage(cocktail.image_url, 'full')}
           alt={cocktail.name}
-          className="aspect-square w-full rounded-2xl"
+          className="aspect-square max-h-72 w-full rounded-2xl md:max-h-none"
         />
       </div>
 
@@ -102,9 +113,9 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
           </p>
         )}
 
-        <section aria-labelledby="ingredients-title">
+        <section aria-labelledby={ids.ingredients}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="ingredients-title" className="text-xl font-semibold">
+            <h2 id={ids.ingredients} className="text-xl font-semibold">
               {t('cocktail.ingredients')}
             </h2>
             <div className="flex flex-wrap items-center gap-4 text-sm">
@@ -172,8 +183,8 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
         </section>
 
         {cocktail.instructions.length > 0 && (
-          <section aria-labelledby="steps-title">
-            <h2 id="steps-title" className="text-xl font-semibold">
+          <section aria-labelledby={ids.steps}>
+            <h2 id={ids.steps} className="text-xl font-semibold">
               {t('cocktail.steps')}
             </h2>
             <ol className="mt-3 flex list-decimal flex-col gap-2 pl-6 marker:text-muted">
@@ -185,8 +196,8 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
         )}
 
         {cocktail.description && (
-          <section aria-labelledby="description-title">
-            <h2 id="description-title" className="text-xl font-semibold">
+          <section aria-labelledby={ids.description}>
+            <h2 id={ids.description} className="text-xl font-semibold">
               {t('cocktail.description')}
             </h2>
             <p className="mt-3 whitespace-pre-line">{cocktail.description}</p>
@@ -244,7 +255,7 @@ function IngredientLine({
             amount.value === null && amount.unit !== 'top' && line.amount_text ? 'en' : undefined
           }
         >
-          {quantity ?? t('cocktail.toTaste')}
+          {quantity ?? (NO_AMOUNT_HINT.has(line.ingredient.slug) ? null : t('cocktail.toTaste'))}
         </span>
       </div>
       {line.substitutes.length > 0 && (

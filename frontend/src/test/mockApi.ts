@@ -121,10 +121,13 @@ export function mockCatalogApi({ total = 444, nonAlcoholic = 44 }: Options = {})
           : alcoholicOnly === 'true'
             ? total - nonAlcoholic
             : total
+      const page = Number(url.searchParams.get('page') ?? 1)
+      const found = items.length ? count : 0
+      // Страница за последней — пусто, но total настоящий (как в API).
       return json({
-        items,
-        total: items.length ? count : 0,
-        page: Number(url.searchParams.get('page') ?? 1),
+        items: page > Math.ceil(found / 24) ? [] : items,
+        total: found,
+        page,
         page_size: 24,
       })
     }
@@ -134,8 +137,13 @@ export function mockCatalogApi({ total = 444, nonAlcoholic = 44 }: Options = {})
     if (path === '/ingredients/lime') return json(LIME_DETAIL)
     if (path === '/ingredients/white-rum')
       return include ? json({ ...LIME_DETAIL, ...rum }) : gate()
-    if (path === '/ingredients')
-      return json({ items: [{ ...LIME_DETAIL }], total: 1, page: 1, page_size: 48 })
+    if (path === '/ingredients') {
+      const wanted = url.searchParams.getAll('slug')
+      const page = Number(url.searchParams.get('page') ?? 1)
+      const all = [LIME_DETAIL, ...(include ? [{ ...LIME_DETAIL, ...rum }] : [])]
+      const items = wanted.length ? all.filter((i) => wanted.includes(i.slug)) : all
+      return json({ items: page > 1 ? [] : items, total: items.length, page, page_size: 48 })
+    }
     if (path === '/search') {
       const q = (url.searchParams.get('q') ?? '').toLowerCase()
       const cocktails = (include ? [MOJITO, VIRGIN] : [VIRGIN]).filter((c) =>

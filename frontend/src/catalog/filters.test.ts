@@ -18,6 +18,10 @@ describe('фильтры каталога в URL', () => {
     expect(filtersToSearchParams(parse(query)).toString()).toBe(query)
   })
 
+  it('управляющие символы в q убираются (API ответил бы 422)', () => {
+    expect(parse('q=a%00b%1Fc').q).toBe('a b c')
+  })
+
   it('мусор отбрасывается', () => {
     const filters = parse(
       'alcoholic=maybe&strength=nuclear&tag=Sour&tag=a%00b&tag=ok&difficulty=7&difficulty=x&sort=random&page=-2&ingredient=../etc',
@@ -41,9 +45,17 @@ describe('фильтры каталога в URL', () => {
 
 describe('параметры API', () => {
   it('крепость превращается в диапазон ABV', () => {
-    expect(filtersToApiParams(parse('strength=medium'))).toMatchObject({ abv_min: 10, abv_max: 20 })
+    // Без перекрытий: ровно 10 % — только «средний», ровно 20 % — только «крепкий».
+    expect(filtersToApiParams(parse('strength=light'))).toMatchObject({
+      abv_min: 0.1,
+      abv_max: 9.99,
+    })
+    expect(filtersToApiParams(parse('strength=medium'))).toMatchObject({
+      abv_min: 10,
+      abv_max: 19.99,
+    })
     expect(filtersToApiParams(parse('strength=strong'))).toMatchObject({ abv_min: 20 })
-    expect(filtersToApiParams(parse('strength=light')).abv_min).toBeUndefined()
+    expect(filtersToApiParams(parse('strength=strong')).abv_max).toBeUndefined()
   })
 
   it('короткий запрос не отправляется', () => {
@@ -56,6 +68,9 @@ describe('параметры API', () => {
     expect(effectiveSort(parse('q=gin'))).toBe('relevance')
     expect(effectiveSort(parse('q=gin&sort=name'))).toBe('name')
     expect(effectiveSort(parse('sort=relevance'))).toBe('popular')
+    // Запрос из одного символа в API не уходит — и сортировки по совпадению нет.
+    expect(effectiveSort(parse('q=a&sort=relevance'))).toBe('popular')
+    expect(filtersToApiParams(parse('q=a&sort=relevance')).sort).toBe('popular')
   })
 })
 

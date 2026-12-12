@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '../lib/storage'
@@ -63,6 +63,47 @@ describe('каталог коктейлей', () => {
     expect(screen.getByRole('combobox', { name: 'Сортировка' })).toHaveValue('relevance')
   })
 
+  it('страница за последней — сообщение и переход на первую', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    const { router } = renderApp('/ru/cocktails?tag=sour&page=99')
+    await user.click(await screen.findByRole('button', { name: 'На первую страницу' }))
+    expect(router.state.location.search).toBe('?tag=sour')
+    expect(await screen.findByRole('link', { name: 'Безалкогольный мохито' })).toBeInTheDocument()
+  })
+
+  it('«Алкогольные» без 18+ не запрашивают каталог зря', async () => {
+    const fetchMock = mockCatalogApi()
+    renderApp('/ru/cocktails?alcoholic=1')
+    expect(await screen.findByText('Алкогольный контент скрыт')).toBeInTheDocument()
+    expect(lastCall(fetchMock, '/cocktails')).toBeNull()
+  })
+
+  it('«Сбросить» при набранном, но не отправленном запросе очищает и поле', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    const { router } = renderApp('/ru/cocktails?tag=sour')
+    const input = await screen.findByRole('searchbox', { name: 'Название' })
+    await user.type(input, 'мох')
+    await user.click(screen.getByRole('button', { name: 'Сбросить фильтры' }))
+    expect(input).toHaveValue('')
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('фильтр во время задержки поиска сохраняет и запрос, и фильтр', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    const { router } = renderApp('/ru/cocktails')
+    await user.type(await screen.findByRole('searchbox', { name: 'Название' }), 'мохито')
+    await user.click(await screen.findByRole('checkbox', { name: 'Кислый' }))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({
+      q: 'мохито',
+      tag: 'sour',
+    })
+  })
+
   it('фильтр по ингредиенту — чип с названием, который можно убрать', async () => {
     const user = userEvent.setup()
     mockCatalogApi()
@@ -121,6 +162,18 @@ describe('карточка коктейля', () => {
     ).toBeInTheDocument()
   })
 
+  it('порции не переносятся на другой коктейль', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem(STORAGE_KEYS.ageGate, 'confirmed')
+    mockCatalogApi()
+    const { router } = renderApp('/ru/cocktails/mojito')
+    await user.click(await screen.findByRole('button', { name: 'Больше порций' }))
+    expect(screen.getByText('2', { selector: 'output' })).toBeInTheDocument()
+    await act(() => router.navigate('/ru/cocktails/virgin-mojito'))
+    await screen.findByRole('heading', { level: 1, name: 'Безалкогольный мохито' })
+    expect(screen.getByText('1', { selector: 'output' })).toBeInTheDocument()
+  })
+
   it('несуществующий — 404', async () => {
     mockCatalogApi()
     renderApp('/ru/cocktails/nope')
@@ -173,12 +226,38 @@ describe('поиск с подсказками', () => {
 })
 
 describe('главная', () => {
+  it('без 18+ — «Популярные» и «Новые», с 18+ — «Безалкогольные»', async () => {
+    const fetchMock = mockCatalogApi()
+    renderApp('/ru')
+    expect(await screen.findByRole('region', { name: 'Новые' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Безалкогольные' })).not.toBeInTheDocument()
+    const requests = fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://x'))
+    expect(requests.some((url) => url.searchParams.get('alcoholic') === 'false')).toBe(false)
+  })
+
   it('подборки и случайный коктейль', async () => {
     const user = userEvent.setup()
+    localStorage.setItem(STORAGE_KEYS.ageGate, 'confirmed')
     mockCatalogApi()
     const { router } = renderApp('/ru')
     expect(await screen.findByRole('region', { name: 'Безалкогольные' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Случайный коктейль' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/ru/cocktails/virgin-mojito'))
+  })
+})
+
+describe('каталог ингредиентов', () => {
+  it('категории и страница за последней', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    const { router } = renderApp('/ru/ingredients?page=5')
+    await user.click(await screen.findByRole('button', { name: 'На первую страницу' }))
+    expect(router.state.location.search).toBe('')
+    expect(await screen.findByRole('link', { name: 'Лайм' })).toHaveAttribute(
+      'href',
+      '/ru/ingredients/lime',
+    )
+    await user.click(screen.getByRole('button', { name: 'Фрукты и зелень' }))
+    expect(router.state.location.search).toBe('?category=garnish')
   })
 })

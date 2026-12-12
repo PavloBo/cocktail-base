@@ -5,6 +5,8 @@ import type { IngredientSummary } from '../api/types'
 import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { AlcoholBadge, FallbackMark } from '../components/Badges'
 import { Pagination } from '../components/Pagination'
+import { PageOutOfRange } from '../components/PageOutOfRange'
+import { isOutOfRange } from '../lib/pagination'
 import { Picture } from '../components/Picture'
 import { Loading, LoadError } from '../components/QueryState'
 import { localePath, useLanguage } from '../i18n/useLanguage'
@@ -78,6 +80,8 @@ export function IngredientsPage() {
           <Loading />
         ) : ingredients.isError ? (
           <LoadError onRetry={() => void ingredients.refetch()} />
+        ) : isOutOfRange(ingredients.data, page) ? (
+          <PageOutOfRange onFirst={() => go({ page: 1 })} />
         ) : (
           <div className={ingredients.isPlaceholderData ? 'opacity-60' : ''}>
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">

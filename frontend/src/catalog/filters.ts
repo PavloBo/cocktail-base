@@ -1,4 +1,4 @@
-import type { CocktailListParams } from '../api/catalog'
+import { MIN_QUERY_LENGTH, type CocktailListParams } from '../api/catalog'
 
 // Фильтры каталога живут в URL (?q=&tag=sour&tag=classic&page=2): ссылкой можно
 // поделиться, «назад» в браузере возвращает прошлый набор фильтров.
@@ -43,6 +43,14 @@ function slugs(params: URLSearchParams, key: string): string[] {
   ].slice(0, MAX_VALUES)
 }
 
+/** Управляющие символы (NUL и т. п.) API отвергает — убираем их заранее. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
+
+export function cleanQuery(value: string): string {
+  return value.replace(CONTROL_CHARS, ' ').slice(0, 100)
+}
+
 /** Разбирает URL; всё неизвестное и некорректное молча отбрасывается. */
 export function parseFilters(params: URLSearchParams): CatalogFilters {
   const alcoholic = params.get('alcoholic')
@@ -50,7 +58,7 @@ export function parseFilters(params: URLSearchParams): CatalogFilters {
   const sort = params.get('sort')
   const page = Number(params.get('page'))
   return {
-    q: (params.get('q') ?? '').slice(0, 100),
+    q: cleanQuery(params.get('q') ?? ''),
     alcoholic: alcoholic === '1' ? true : alcoholic === '0' ? false : null,
     strength: STRENGTHS.includes(strength as Strength) ? (strength as Strength) : null,
     tags: slugs(params, 'tag'),
@@ -81,21 +89,27 @@ export function filtersToSearchParams(filters: CatalogFilters): URLSearchParams 
 }
 
 /** Сортировка по умолчанию: «по совпадению», если есть запрос, иначе «популярные». */
-export function effectiveSort(filters: CatalogFilters): Sort {
-  if (filters.sort === 'relevance' && !filters.q.trim()) return 'popular'
-  return filters.sort ?? (filters.q.trim().length >= 2 ? 'relevance' : 'popular')
+export function hasQuery(filters: CatalogFilters): boolean {
+  return filters.q.trim().length >= MIN_QUERY_LENGTH
 }
 
+export function effectiveSort(filters: CatalogFilters): Sort {
+  if (filters.sort === 'relevance' && !hasQuery(filters)) return 'popular'
+  return filters.sort ?? (hasQuery(filters) ? 'relevance' : 'popular')
+}
+
+// Полуинтервалы без перекрытия: ровно 10 % — «средний», ровно 20 % — «крепкий».
+// Крепость в базе — оценка с точностью до 0,1 %. «Лёгкие» — только алкогольные (> 0).
 const STRENGTH_RANGES: Record<Strength, { abv_min?: number; abv_max?: number }> = {
-  light: { abv_max: 10 },
-  medium: { abv_min: 10, abv_max: 20 },
+  light: { abv_min: 0.1, abv_max: 9.99 },
+  medium: { abv_min: 10, abv_max: 19.99 },
   strong: { abv_min: 20 },
 }
 
 export function filtersToApiParams(filters: CatalogFilters): CocktailListParams {
   const q = filters.q.trim()
   return {
-    q: q.length >= 2 ? q : undefined,
+    q: q.length >= MIN_QUERY_LENGTH ? q : undefined,
     alcoholic: filters.alcoholic ?? undefined,
     ...(filters.strength ? STRENGTH_RANGES[filters.strength] : {}),
     tag: filters.tags,

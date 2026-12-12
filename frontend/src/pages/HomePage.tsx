@@ -23,11 +23,15 @@ export function HomePage() {
 
   // Счётчик берём из первой подборки: total не зависит от размера страницы.
   const popular = useCocktails({ sort: 'popular', page_size: COLLECTION_SIZE })
-  const nonAlcoholic = useCocktails({
-    alcoholic: false,
-    sort: 'popular',
-    page_size: COLLECTION_SIZE,
-  })
+  // Без 18+ «Популярные» и так безалкогольные — вторая подборка тогда «Новые».
+  const nonAlcoholic = useCocktails(
+    { alcoholic: false, sort: 'popular', page_size: COLLECTION_SIZE },
+    { enabled: includeAlcoholic },
+  )
+  const newest = useCocktails(
+    { sort: 'newest', page_size: COLLECTION_SIZE },
+    { enabled: !includeAlcoholic },
+  )
 
   const random = useMutation({
     mutationFn: () =>
@@ -63,11 +67,19 @@ export function HomePage() {
         query={popular}
         more={localePath(language, '/cocktails')}
       />
-      <Collection
-        title={t('home.nonAlcoholic')}
-        query={nonAlcoholic}
-        more={`${localePath(language, '/cocktails')}?alcoholic=0`}
-      />
+      {includeAlcoholic ? (
+        <Collection
+          title={t('home.nonAlcoholic')}
+          query={nonAlcoholic}
+          more={`${localePath(language, '/cocktails')}?alcoholic=0`}
+        />
+      ) : (
+        <Collection
+          title={t('home.newest')}
+          query={newest}
+          more={`${localePath(language, '/cocktails')}?sort=newest`}
+        />
+      )}
 
       <section className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-surface px-6 py-10 text-center">
         <h2 className="text-2xl font-semibold">{t('home.random')}</h2>

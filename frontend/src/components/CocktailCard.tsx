@@ -9,8 +9,15 @@ function isSummary(cocktail: CocktailBrief): cocktail is CocktailSummary {
   return 'tags' in cocktail
 }
 
-export function CocktailCard({ cocktail }: { cocktail: CocktailBrief | CocktailSummary }) {
+interface CardProps {
+  cocktail: CocktailBrief | CocktailSummary
+  /** Уровень заголовка карточки — следующий после заголовка раздела. */
+  headingLevel?: 2 | 3
+}
+
+export function CocktailCard({ cocktail, headingLevel = 3 }: CardProps) {
   const language = useLanguage()
+  const Heading = headingLevel === 2 ? 'h2' : 'h3'
   const meta = isSummary(cocktail)
     ? [cocktail.glass?.name, cocktail.abv_estimate ? `${Math.round(cocktail.abv_estimate)}%` : null]
         .filter(Boolean)
@@ -30,7 +37,7 @@ export function CocktailCard({ cocktail }: { cocktail: CocktailBrief | CocktailS
         </div>
       )}
       <div className="p-3">
-        <h3 className="font-medium leading-snug">
+        <Heading className="font-medium leading-snug">
           {/* Ссылка растянута на всю карточку (after:absolute), фокус — на названии. */}
           <Link
             to={localePath(language, `/cocktails/${cocktail.slug}`)}
@@ -39,19 +46,25 @@ export function CocktailCard({ cocktail }: { cocktail: CocktailBrief | CocktailS
             {cocktail.name}
           </Link>
           <FallbackMark show={cocktail.is_fallback} />
-        </h3>
+        </Heading>
         {meta && <p className="mt-0.5 text-sm text-muted">{meta}</p>}
       </div>
     </article>
   )
 }
 
-export function CocktailGrid({ cocktails }: { cocktails: (CocktailBrief | CocktailSummary)[] }) {
+export function CocktailGrid({
+  cocktails,
+  headingLevel,
+}: {
+  cocktails: (CocktailBrief | CocktailSummary)[]
+  headingLevel?: 2 | 3
+}) {
   return (
     <ul className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
       {cocktails.map((cocktail) => (
         <li key={cocktail.slug}>
-          <CocktailCard cocktail={cocktail} />
+          <CocktailCard cocktail={cocktail} headingLevel={headingLevel} />
         </li>
       ))}
     </ul>

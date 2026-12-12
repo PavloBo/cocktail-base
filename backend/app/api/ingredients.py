@@ -26,6 +26,7 @@ def list_ingredients(
     include_alcoholic: IncludeAlcoholic = False,
     alcoholic: Annotated[bool | None, Query()] = None,
     category: Annotated[list[SlugValue] | None, slug_list("Slug категории")] = None,
+    slug: Annotated[list[SlugValue] | None, slug_list("Только эти ингредиенты (по slug)")] = None,
 ) -> Page[IngredientSummary]:
     """Ингредиенты по алфавиту на языке запроса, с числом коктейлей."""
     items, total = catalog.list_ingredients(
@@ -33,6 +34,7 @@ def list_ingredients(
         include_alcoholic=include_alcoholic,
         alcoholic=alcoholic,
         categories=tuple(category or ()),
+        slugs=tuple(slug or ()),
         locale=locale,
         offset=pagination.offset,
         limit=pagination.page_size,

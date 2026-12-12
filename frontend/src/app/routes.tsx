@@ -1,15 +1,25 @@
 import type { RouteObject } from 'react-router'
 import { Layout } from '../components/Layout'
 import { LanguageRedirect } from '../components/LanguageRedirect'
-import { CatalogPage } from '../catalog/CatalogPage'
 import { AboutPage } from '../pages/AboutPage'
-import { CocktailPage } from '../pages/CocktailPage'
 import { ComingSoonPage } from '../pages/ComingSoonPage'
 import { ErrorPage } from '../pages/ErrorPage'
 import { HomePage } from '../pages/HomePage'
-import { IngredientPage } from '../pages/IngredientPage'
-import { IngredientsPage } from '../pages/IngredientsPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
+
+// Каталог и карточки грузятся отдельными чанками: главная открывается быстрее.
+const catalogPage = async () => ({
+  Component: (await import('../catalog/CatalogPage')).CatalogPage,
+})
+const cocktailPage = async () => ({
+  Component: (await import('../pages/CocktailPage')).CocktailPage,
+})
+const ingredientsPage = async () => ({
+  Component: (await import('../pages/IngredientsPage')).IngredientsPage,
+})
+const ingredientPage = async () => ({
+  Component: (await import('../pages/IngredientPage')).IngredientPage,
+})
 
 export const routes: RouteObject[] = [
   { path: '/', element: <LanguageRedirect /> },
@@ -19,10 +29,10 @@ export const routes: RouteObject[] = [
     errorElement: <ErrorPage />,
     children: [
       { index: true, element: <HomePage /> },
-      { path: 'cocktails', element: <CatalogPage /> },
-      { path: 'cocktails/:slug', element: <CocktailPage /> },
-      { path: 'ingredients', element: <IngredientsPage /> },
-      { path: 'ingredients/:slug', element: <IngredientPage /> },
+      { path: 'cocktails', lazy: catalogPage },
+      { path: 'cocktails/:slug', lazy: cocktailPage },
+      { path: 'ingredients', lazy: ingredientsPage },
+      { path: 'ingredients/:slug', lazy: ingredientPage },
       { path: 'bar', element: <ComingSoonPage titleKey="nav.bar" /> },
       { path: 'about', element: <AboutPage /> },
       { path: '*', element: <NotFoundPage /> },

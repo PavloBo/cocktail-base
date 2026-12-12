@@ -8,8 +8,12 @@ describe('formatQuarter', () => {
     [0.75, '¾'],
     [1, '1'],
     [1.5, '1½'],
-    [2.3, '2¼'],
-    [2.4, '2½'],
+    [2.3, '2⅓'],
+    [2.45, '2½'],
+    [0.3, '⅓'],
+    [0.66, '⅔'],
+    [0.2, '¼'],
+    [0.95, '1'],
     [9.9, '10'],
     [12.4, '12'],
     [0.1, '0,1'],
@@ -76,4 +80,17 @@ describe('clampServings', () => {
     [99, 20],
     [Number.NaN, 1],
   ])('%s → %s', (value, expected) => expect(clampServings(value)).toBe(expected))
+})
+
+describe('форма слова — по показанному числу', () => {
+  it.each([
+    // 0,3 части × 3 = 0,9 → на экране «1», значит и «часть», а не «части».
+    [0.3, 'part', 3, 'ml', { value: '1', count: 1 }],
+    [10.4, 'wedge', 1, 'ml', { value: '10', count: 10 }],
+    [0.99, 'slice', 1, 'ml', { value: '1', count: 1 }],
+    [29, 'ml', 1, 'oz', { value: '1', count: 1 }],
+    [0.3, 'tsp', 1, 'ml', { value: '⅓', count: 1 / 3 }],
+  ] as const)('%s %s × %s', (amount, unit, servings, system, expected) => {
+    expect(displayAmount(amount, unit, servings, system, 'ru')).toMatchObject(expected)
+  })
 })

@@ -17,7 +17,8 @@
     "cocktailsGroup": "Коктейли",
     "ingredientsGroup": "Ингредиенты",
     "noResults": "Ничего не найдено",
-    "showAll": "Все результаты для «{{q}}»"
+    "showAll": "Все результаты для «{{q}}»",
+    "headerLabel": "Поиск по сайту"
   },
   "language": {
     "label": "Язык"
@@ -58,7 +59,8 @@
     "nonAlcoholic": "Безалкогольные",
     "random": "Не знаете, что выбрать?",
     "randomButton": "Случайный коктейль",
-    "showAll": "Смотреть все"
+    "showAll": "Смотреть все",
+    "newest": "Новые"
   },
   "comingSoon": {
     "title": "Раздел в разработке",
@@ -140,7 +142,9 @@
     "label": "Страницы",
     "prev": "Назад",
     "next": "Вперёд",
-    "page": "Страница {{page}} из {{total}}"
+    "page": "Страница {{page}} из {{total}}",
+    "outOfRange": "Такой страницы нет — результатов меньше.",
+    "first": "На первую страницу"
   },
   "cocktail": {
     "ingredients": "Ингредиенты",

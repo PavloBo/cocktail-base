@@ -17,7 +17,8 @@
     "cocktailsGroup": "Коктейлі",
     "ingredientsGroup": "Інгредієнти",
     "noResults": "Нічого не знайдено",
-    "showAll": "Усі результати для «{{q}}»"
+    "showAll": "Усі результати для «{{q}}»",
+    "headerLabel": "Пошук по сайту"
   },
   "language": {
     "label": "Мова"
@@ -58,7 +59,8 @@
     "nonAlcoholic": "Безалкогольні",
     "random": "Не знаєте, що обрати?",
     "randomButton": "Випадковий коктейль",
-    "showAll": "Дивитися всі"
+    "showAll": "Дивитися всі",
+    "newest": "Нові"
   },
   "comingSoon": {
     "title": "Розділ у розробці",
@@ -140,7 +142,9 @@
     "label": "Сторінки",
     "prev": "Назад",
     "next": "Далі",
-    "page": "Сторінка {{page}} з {{total}}"
+    "page": "Сторінка {{page}} з {{total}}",
+    "outOfRange": "Такої сторінки немає — результатів менше.",
+    "first": "На першу сторінку"
   },
   "cocktail": {
     "ingredients": "Інгредієнти",
