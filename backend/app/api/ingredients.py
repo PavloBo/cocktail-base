@@ -2,7 +2,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.api.deps import DbSession, IncludeAlcoholic, Locale, PageParams
+from app.api.deps import (
+    DbSession,
+    IncludeAlcoholic,
+    Locale,
+    PageParams,
+    SlugPath,
+    SlugValue,
+    slug_list,
+)
 from app.api.errors import AGE_GATE_RESPONSE
 from app.schemas.catalog import CategoryOut, IngredientDetail, IngredientSummary, Page
 from app.services import catalog
@@ -17,7 +25,7 @@ def list_ingredients(
     pagination: PageParams,
     include_alcoholic: IncludeAlcoholic = False,
     alcoholic: Annotated[bool | None, Query()] = None,
-    category: Annotated[list[str] | None, Query(description="Slug категории")] = None,
+    category: Annotated[list[SlugValue] | None, slug_list("Slug категории")] = None,
 ) -> Page[IngredientSummary]:
     """Ингредиенты по алфавиту на языке запроса, с числом коктейлей."""
     items, total = catalog.list_ingredients(
@@ -34,7 +42,7 @@ def list_ingredients(
 
 @router.get("/ingredients/{slug}", response_model=IngredientDetail, responses=AGE_GATE_RESPONSE)
 def get_ingredient(
-    slug: str, db: DbSession, locale: Locale, include_alcoholic: IncludeAlcoholic = False
+    slug: SlugPath, db: DbSession, locale: Locale, include_alcoholic: IncludeAlcoholic = False
 ) -> IngredientDetail:
     """Карточка ингредиента: описание, замены, коктейли с ним."""
     try:

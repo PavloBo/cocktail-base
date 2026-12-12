@@ -425,3 +425,71 @@ def test_search_limit_and_validation(api: TestClient) -> None:
     assert len(cocktails) <= 1 and len(ingredients) <= 1
     for params in ({"q": "a"}, {"q": "x" * 101}, {"q": "ab", "limit": 21}, {}):
         assert api.get(API + "/search", params=params).status_code == 422
+
+
+# --- Защита от злоупотреблений (ревью этапа 2) ------------------------------------
+
+
+@pytest.mark.parametrize("name", ["tag", "ingredient"])
+def test_filter_list_length_is_limited(api: TestClient, name: str) -> None:
+    ten = [f"slug-{i}" for i in range(10)]
+    assert api.get(API + "/cocktails", params={name: ten}).status_code == 200
+    assert api.get(API + "/cocktails", params={name: [*ten, "one-more"]}).status_code == 422
+    assert api.get(API + "/ingredients", params={"category": [*ten, "x"]}).status_code == 422
+
+
+def test_repeated_filter_values_count_once(api: TestClient) -> None:
+    assert all_cocktail_slugs(
+        api, include_alcoholic=True, ingredient=["white-rum", "white-rum", "mint"]
+    ) == {"mojito"}
+    assert all_cocktail_slugs(api, include_alcoholic=True, tag=["classic", "classic"]) == {
+        c.slug for c in COCKTAILS if "classic" in c.tags
+    }
+
+
+def test_unknown_filter_value_matches_nothing(api: TestClient) -> None:
+    assert all_cocktail_slugs(api, include_alcoholic=True, tag=["classic", "no-such-tag"]) == set()
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        ("/search", {"q": "ab\x00"}),
+        ("/cocktails", {"tag": "sour\x00"}),
+        ("/cocktails", {"ingredient": "mint\x00"}),
+        ("/ingredients", {"category": "juices\x00"}),
+        ("/cocktails/mojito%00", {}),
+        ("/ingredients/mint%00", {}),
+        ("/cocktails", {"tag": "Sour"}),
+        ("/cocktails/MOJITO", {}),
+        ("/cocktails/" + "a" * 101, {}),
+    ],
+)
+def test_malformed_input_is_422_not_500(api: TestClient, path: str, params: dict) -> None:
+    response = api.get(API + path, params=params)
+    assert response.status_code == 422, response.text
+    assert "detail" in response.json()
+
+
+@pytest.mark.parametrize("q", ["  ", "a ", " a", "\t\n", "a\x00"])
+def test_search_requires_two_non_space_characters(api: TestClient, q: str) -> None:
+    assert api.get(API + "/search", params={"q": q}).status_code == 422
+
+
+def test_search_collapses_spaces(api: TestClient) -> None:
+    cocktails, _ = search(api, "  gin   tonic ", include_alcoholic=True)
+    assert cocktails[0] == "gin-tonic"
+
+
+def test_unexpected_errors_are_json(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import catalog
+
+    def boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("secret internals")
+
+    monkeypatch.setattr(catalog, "list_tags", boom)
+    with TestClient(api.app, raise_server_exceptions=False) as client:
+        response = client.get(API + "/tags")
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal Server Error"}
+    assert "secret" not in response.text

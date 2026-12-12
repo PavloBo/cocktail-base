@@ -1,7 +1,7 @@
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import CheckConstraint, Engine, inspect, text
 
 from app.core.config import Settings
 from app.db.base import Base
@@ -57,3 +57,20 @@ def test_downgrade_and_upgrade_again(migrated_engine: Engine, settings: Settings
     command.upgrade(config, "head")
     tables = set(inspect(migrated_engine).get_table_names()) - {"alembic_version"}
     assert tables == EXPECTED_TABLES
+
+
+def test_check_constraint_names_match_models(migrated_engine: Engine) -> None:
+    """alembic check не сравнивает CHECK-ограничения — проверяем хотя бы их имена."""
+    expected = {
+        (table.name, constraint.name)
+        for table in Base.metadata.tables.values()
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    inspector = inspect(migrated_engine)
+    actual = {
+        (table, constraint["name"])
+        for table in Base.metadata.tables
+        for constraint in inspector.get_check_constraints(table)
+    }
+    assert actual == expected

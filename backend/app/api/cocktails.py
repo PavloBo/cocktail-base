@@ -3,7 +3,15 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field
 
-from app.api.deps import DbSession, IncludeAlcoholic, Locale, PageParams
+from app.api.deps import (
+    DbSession,
+    IncludeAlcoholic,
+    Locale,
+    PageParams,
+    SlugPath,
+    SlugValue,
+    slug_list,
+)
 from app.api.errors import AGE_GATE_RESPONSE
 from app.core.constants import DIFFICULTY_RANGE, GLASSES, METHODS
 from app.schemas.catalog import CocktailDetail, CocktailSummary, Page
@@ -25,7 +33,7 @@ def cocktail_filters(
     ] = None,
     abv_min: Annotated[float | None, Query(ge=0, le=100, description="Крепость от, %")] = None,
     abv_max: Annotated[float | None, Query(ge=0, le=100, description="Крепость до, %")] = None,
-    tag: Annotated[list[str] | None, Query(description="Slug тега; несколько — все сразу")] = None,
+    tag: Annotated[list[SlugValue] | None, slug_list("Slug тега; несколько — все сразу")] = None,
     glass: Annotated[list[GlassSlug] | None, Query(description="Бокал; несколько — любой")] = None,
     method: Annotated[
         list[MethodSlug] | None, Query(description="Метод; несколько — любой")
@@ -34,7 +42,7 @@ def cocktail_filters(
         list[Difficulty] | None, Query(description="Сложность 1–3; несколько — любая")
     ] = None,
     ingredient: Annotated[
-        list[str] | None, Query(description="Slug ингредиента; несколько — все сразу")
+        list[SlugValue] | None, slug_list("Slug ингредиента; несколько — все сразу")
     ] = None,
 ) -> CocktailFilters:
     return CocktailFilters(
@@ -86,7 +94,7 @@ def random_cocktail(db: DbSession, locale: Locale, filters: Filters) -> Cocktail
 
 @router.get("/{slug}", response_model=CocktailDetail, responses=AGE_GATE_RESPONSE)
 def get_cocktail(
-    slug: str, db: DbSession, locale: Locale, include_alcoholic: IncludeAlcoholic = False
+    slug: SlugPath, db: DbSession, locale: Locale, include_alcoholic: IncludeAlcoholic = False
 ) -> CocktailDetail:
     """Карточка коктейля: рецепт, шаги, замены ингредиентов."""
     try:
