@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { CocktailBrief, CocktailSummary } from '../api/types'
 import { localePath, useLanguage } from '../i18n/useLanguage'
@@ -13,9 +14,12 @@ interface CardProps {
   cocktail: CocktailBrief | CocktailSummary
   /** Уровень заголовка карточки — следующий после заголовка раздела. */
   headingLevel?: 2 | 3
+  /** Дополнительный блок под названием (подбор: чего не хватает). Кнопки в нём
+   * поднимаются над растянутой ссылкой карточки. */
+  children?: ReactNode
 }
 
-export function CocktailCard({ cocktail, headingLevel = 3 }: CardProps) {
+export function CocktailCard({ cocktail, headingLevel = 3, children }: CardProps) {
   const language = useLanguage()
   const Heading = headingLevel === 2 ? 'h2' : 'h3'
   const meta = isSummary(cocktail)
@@ -48,6 +52,7 @@ export function CocktailCard({ cocktail, headingLevel = 3 }: CardProps) {
           <FallbackMark show={cocktail.is_fallback} />
         </Heading>
         {meta && <p className="mt-0.5 text-sm text-muted">{meta}</p>}
+        {children && <div className="relative z-10 mt-2">{children}</div>}
       </div>
     </article>
   )

@@ -22,4 +22,5 @@ export const STORAGE_KEYS = {
   theme: 'drink.theme',
   ageGate: 'drink.ageGate',
   units: 'drink.units',
+  bar: 'drink.bar',
 } as const

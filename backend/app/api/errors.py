@@ -3,6 +3,7 @@
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.services.catalog import AgeGateRequired
@@ -38,6 +39,18 @@ async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResp
     return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
 
 
+async def validation_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """422 без эха ввода: стандартный ответ FastAPI кладёт в detail весь полученный
+    input, и большой мусорный запрос возвращался бы клиенту целиком."""
+    assert isinstance(exc, RequestValidationError)
+    errors = [
+        {"type": error["type"], "loc": list(error["loc"]), "msg": error["msg"]}
+        for error in exc.errors()[:20]
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AgeGateRequired, age_gate_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, unexpected_error_handler)

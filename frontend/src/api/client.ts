@@ -39,12 +39,14 @@ interface GetOptions {
   signal?: AbortSignal
 }
 
-export async function apiGet<T>(
+async function request<T>(
   path: string,
   { params, language, signal }: GetOptions,
+  init: RequestInit = {},
 ): Promise<T> {
   const response = await fetch(buildUrl(path, { ...params, lang: language }), {
-    headers: { Accept: 'application/json' },
+    ...init,
+    headers: { Accept: 'application/json', ...init.headers },
     signal,
   })
   if (!response.ok) {
@@ -54,6 +56,19 @@ export async function apiGet<T>(
     throw new ApiError(response.status, detail, ageGate)
   }
   return (await response.json()) as T
+}
+
+export function apiGet<T>(path: string, options: GetOptions): Promise<T> {
+  return request<T>(path, options)
+}
+
+/** POST с JSON-телом. Пока только для чтения данных (подбор), без побочных эффектов. */
+export function apiPost<T>(path: string, body: unknown, options: GetOptions): Promise<T> {
+  return request<T>(path, options, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
 export interface Page<T> {

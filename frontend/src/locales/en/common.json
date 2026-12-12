@@ -8,7 +8,9 @@
     "skipToContent": "Skip to content",
     "cocktails": "Cocktails",
     "ingredients": "Ingredients",
-    "bar": "My bar"
+    "bar": "My bar",
+    "barCount_one": "{{count}} ingredient in the bar",
+    "barCount_other": "{{count}} ingredients in the bar"
   },
   "search": {
     "label": "Search cocktails",
@@ -58,11 +60,11 @@
     "random": "Can't decide?",
     "randomButton": "Random cocktail",
     "showAll": "See all",
-    "newest": "Newest"
-  },
-  "comingSoon": {
-    "title": "Coming soon",
-    "text": "This page will appear in a future version."
+    "newest": "Newest",
+    "fromBar": "From my bar",
+    "fromBarEmpty": "Nothing can be made entirely from your bar yet.",
+    "fromBarOpen": "Open “My bar”",
+    "fromBarStart": "Mark what you have at home, and we'll suggest cocktails."
   },
   "about": {
     "title": "About",
@@ -157,7 +159,9 @@
     "abv": "Strength",
     "abvValue": "≈ {{value}}%",
     "difficulty": "Difficulty",
-    "toTaste": "to taste"
+    "toTaste": "to taste",
+    "inBar": "in your bar",
+    "substituteInBar": "substitute in your bar: {{name}}"
   },
   "ingredient": {
     "abv": "Strength",
@@ -169,7 +173,10 @@
     "basic": "A basic ingredient — usually at home",
     "noCocktails": "No cocktails with this ingredient yet.",
     "cocktailCount_one": "{{count}} cocktail",
-    "cocktailCount_other": "{{count}} cocktails"
+    "cocktailCount_other": "{{count}} cocktails",
+    "addToBar": "Add to my bar",
+    "inBar": "In my bar",
+    "removeHint": "Press again to remove it from the bar."
   },
   "ingredients": {
     "title": "Ingredients",
@@ -210,5 +217,42 @@
     "leaf_other": "leaves",
     "scoop_one": "scoop",
     "scoop_other": "scoops"
+  },
+  "bar": {
+    "title": "My bar",
+    "lead": "Mark what you have, and we'll show what you can make.",
+    "basicNote": "Ice, water, sugar and salt are always assumed to be at hand.",
+    "inBar": "In the bar",
+    "empty": "Your bar is empty. Find ingredients below or pick a category.",
+    "clear": "Clear the bar",
+    "clearConfirm": "Remove all ingredients from the bar?",
+    "clearYes": "Yes, clear",
+    "cancel": "Cancel",
+    "cleared": "The bar is cleared.",
+    "undo": "Undo",
+    "hidden_one": "{{count}} more alcoholic one hidden until you confirm 18+",
+    "hidden_other": "{{count}} more alcoholic ones hidden until you confirm 18+",
+    "add": "Add ingredients",
+    "searchLabel": "Find an ingredient",
+    "searchPlaceholder": "For example, lime",
+    "full": "The bar can hold at most {{max}} ingredients.",
+    "results": "What to make",
+    "group0": "Ready to make",
+    "group1": "1 missing",
+    "group2": "2 missing",
+    "noResults": "Nothing fits yet — add more ingredients.",
+    "groupEmpty": "Nothing in this group.",
+    "missing": "Missing:",
+    "substitution": "{{substitute}} instead of “{{ingredient}}”",
+    "addToBar": "Add “{{name}}” to the bar",
+    "removeFromBar": "Remove “{{name}}” from the bar",
+    "startHint": "Add ingredients and cocktails will appear here.",
+    "noIngredients": "Nothing found.",
+    "gone_one": "{{count}} ingredient is no longer in the catalog",
+    "gone_other": "{{count}} ingredients are no longer in the catalog",
+    "removeGone": "Remove",
+    "added": "Added to the bar: {{name}}",
+    "groupCount_one": "{{group}}: {{count}} cocktail",
+    "groupCount_other": "{{group}}: {{count}} cocktails"
   }
 }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { useIngredient } from '../api/catalog'
 import type { IngredientDetail } from '../api/types'
+import { useBar } from '../bar/barStore'
 import { AlcoholBadge, FallbackMark } from '../components/Badges'
 import { CocktailGrid } from '../components/CocktailCard'
 import { DetailState } from '../components/DetailState'
@@ -74,8 +75,10 @@ function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
                 </div>
               )}
             </dl>
-            {ingredient.is_basic && (
+            {ingredient.is_basic ? (
               <p className="mt-3 text-sm text-muted">{t('ingredient.basic')}</p>
+            ) : (
+              <BarToggle slug={ingredient.slug} />
             )}
           </header>
           {ingredient.content_is_fallback && (
@@ -129,5 +132,31 @@ function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
         </div>
       </section>
     </article>
+  )
+}
+
+function BarToggle({ slug }: { slug: string }) {
+  const { t } = useTranslation()
+  const bar = useBar()
+  const inBar = bar.has(slug)
+  // Одна кнопка-переключатель: элемент остаётся на месте, фокус не теряется.
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        aria-pressed={inBar}
+        className={`btn gap-1.5 ${inBar ? 'btn-secondary' : 'btn-primary'}`}
+        disabled={!inBar && bar.isFull}
+        onClick={() => bar.toggle(slug)}
+      >
+        {inBar && (
+          <svg viewBox="0 0 20 20" className="size-4 text-success" aria-hidden="true">
+            <path d="M4 10.5l4 4 8-9" stroke="currentColor" strokeWidth="2.2" fill="none" />
+          </svg>
+        )}
+        {inBar ? t('ingredient.inBar') : t('ingredient.addToBar')}
+      </button>
+      {inBar && <span className="text-sm text-muted">{t('ingredient.removeHint')}</span>}
+    </div>
   )
 }

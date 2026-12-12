@@ -78,3 +78,18 @@ export interface SearchResult {
   cocktails: CocktailBrief[]
   ingredients: IngredientRef[]
 }
+
+export interface UsedSubstitution {
+  /** Ингредиент рецепта, которого нет в баре. */
+  ingredient: IngredientRef
+  /** Замена из бара. */
+  substitute: IngredientRef
+}
+
+export interface MatchResult {
+  cocktail: CocktailSummary
+  missing: IngredientRef[]
+  substitutions: UsedSubstitution[]
+  matched: number
+  required: number
+}

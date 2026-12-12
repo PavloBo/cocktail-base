@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useAgeGate } from '../age-gate/context'
 import { useLanguage } from '../i18n/useLanguage'
-import { apiGet, type Page, type QueryParams } from './client'
+import { apiGet, apiPost, type Page, type QueryParams } from './client'
 
 /** Как SEARCH_MIN_LENGTH в API: короче — не ищем. */
 export const MIN_QUERY_LENGTH = 2
@@ -11,6 +11,7 @@ import type {
   CocktailSummary,
   IngredientDetail,
   IngredientSummary,
+  MatchResult,
   ReferenceItem,
   SearchResult,
   Tag,
@@ -68,7 +69,9 @@ export function useCocktail(slug: string) {
 export function useIngredients(
   params: {
     category?: string[]
-    slug?: string[]
+    slug?: readonly string[]
+    basic?: boolean
+    q?: string
     alcoholic?: boolean
     page?: number
     page_size?: number
@@ -111,4 +114,35 @@ export function useMethods() {
 
 export function useCategories() {
   return useCatalogQuery<Category[]>('categories', '/ingredient-categories')
+}
+
+export interface MatchPage extends Page<MatchResult> {
+  /** Сколько коктейлей без 0, 1, 2 ингредиентов (индекс — число недостающих). */
+  counts: number[]
+}
+
+export interface MatchParams {
+  maxMissing?: number
+  /** Только группа с ровно таким числом недостающих. */
+  missing?: number
+  page?: number
+  pageSize?: number
+}
+
+/** Подбор по бару (POST /match). Пустой бар не запрашивается. */
+export function useMatch(
+  bar: readonly string[],
+  { maxMissing = 2, missing, page = 1, pageSize = 24 }: MatchParams = {},
+) {
+  const language = useLanguage()
+  const { includeAlcoholic } = useAgeGate()
+  const ingredients = [...bar].sort()
+  const params = { include_alcoholic: includeAlcoholic, page, page_size: pageSize }
+  const body = { ingredients, max_missing: maxMissing, missing }
+  return useQuery({
+    queryKey: ['match', language, params, body],
+    queryFn: ({ signal }) => apiPost<MatchPage>('/match', body, { params, language, signal }),
+    enabled: ingredients.length > 0,
+    placeholderData: keepPreviousData,
+  })
 }

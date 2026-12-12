@@ -274,6 +274,18 @@ def translated_name_order(
     return stmt, func.coalesce(local.name, english.name, fallback)
 
 
+def resolve_query_mode(db: Session, filters: CocktailFilters) -> CocktailFilters:
+    """Поиск по q сначала точный (подстрока); триграммы — только если точных нет
+    (опечатка). Иначе «sour» находил бы «Funk and Soul». Общее для каталога и подбора."""
+    if not filters.query:
+        return filters
+    strict = replace(filters, fuzzy=False)
+    stmt, _ = filtered_cocktails(strict)
+    if db.scalar(select(stmt.exists())):
+        return strict
+    return replace(filters, fuzzy=True)
+
+
 def list_cocktails(
     db: Session,
     filters: CocktailFilters,
@@ -283,15 +295,8 @@ def list_cocktails(
     offset: int,
     limit: int,
 ) -> tuple[list[CocktailSummary], int]:
-    if filters.query:
-        stmt, scores = filtered_cocktails(replace(filters, fuzzy=False))
-        total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-        if total == 0:
-            stmt, scores = filtered_cocktails(replace(filters, fuzzy=True))
-            total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    else:
-        stmt, scores = filtered_cocktails(filters)
-        total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    stmt, scores = filtered_cocktails(resolve_query_mode(db, filters))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
 
     if sort == "name":
         stmt, name = translated_name_order(
@@ -411,6 +416,12 @@ def ingredient_options() -> tuple:
     )
 
 
+def ingredient_matches(query: str, *, fuzzy: bool) -> Select:
+    """id ингредиентов, у которых название на любом языке совпало с q."""
+    condition, _ = name_match_score(IngredientTranslation.name, query, fuzzy=fuzzy)
+    return select(IngredientTranslation.ingredient_id).where(condition)
+
+
 def list_ingredients(
     db: Session,
     *,
@@ -421,10 +432,14 @@ def list_ingredients(
     offset: int,
     limit: int,
     slugs: Sequence[str] = (),
+    basic: bool | None = None,
+    query: str | None = None,
 ) -> tuple[list[IngredientSummary], int]:
     stmt = select(Ingredient).where(visible_ingredient(include_alcoholic))
     if slugs:
         stmt = stmt.where(Ingredient.slug.in_(slugs))
+    if basic is not None:
+        stmt = stmt.where(Ingredient.is_basic.is_(basic))
     if alcoholic is not None:
         stmt = stmt.where(Ingredient.is_alcoholic.is_(alcoholic))
     if categories:
@@ -433,6 +448,14 @@ def list_ingredients(
                 select(IngredientCategory.id).where(IngredientCategory.slug.in_(categories))
             )
         )
+    if query:
+        # Как в каталоге коктейлей: сначала точное (подстрока), триграммы — если точных
+        # нет. Последним — чтобы «есть ли точные» считалось с учётом остальных фильтров.
+        exact = stmt.where(Ingredient.id.in_(ingredient_matches(query, fuzzy=False)))
+        if db.scalar(select(exact.exists())):
+            stmt = exact
+        else:
+            stmt = stmt.where(Ingredient.id.in_(ingredient_matches(query, fuzzy=True)))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
 
     stmt, name = translated_name_order(

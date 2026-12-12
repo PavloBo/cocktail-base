@@ -612,3 +612,16 @@ def test_ingredient_list_by_slug(api: TestClient) -> None:
         "white-rum"
     ]
     assert api.get(API + "/ingredients", params={"slug": "Bad Slug"}).status_code == 422
+
+
+def test_ingredient_list_text_and_basic_filters(api: TestClient) -> None:
+    assert "lime" in slugs(get(api, "/ingredients", q="лайм", lang="ru"))
+    assert "lime" in slugs(get(api, "/ingredients", q="lime"))
+    assert "lime" in slugs(get(api, "/ingredients", q="limme"))  # опечатка — триграммы
+    basic = get(api, "/ingredients", basic=True, page_size=100)
+    assert basic["items"] and all(i["is_basic"] for i in basic["items"])
+    assert not any(i["is_basic"] for i in get(api, "/ingredients", basic=False)["items"])
+    assert api.get(API + "/ingredients", params={"q": "a"}).status_code == 422
+    many = [f"slug-{n}" for n in range(100)]
+    assert get(api, "/ingredients", slug=many)["total"] == 0
+    assert api.get(API + "/ingredients", params={"slug": [*many, "x"]}).status_code == 422
