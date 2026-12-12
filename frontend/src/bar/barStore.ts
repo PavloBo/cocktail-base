@@ -28,9 +28,12 @@ export function parseBar(raw: string | null): readonly string[] {
 const listeners = new Set<() => void>()
 let cachedRaw: string | null | undefined
 let cached: readonly string[] = EMPTY
+// Бар в памяти, если localStorage не принял запись (запрещён, переполнен):
+// тогда он живёт до перезагрузки страницы. undefined — хранилище работает.
+let memory: string | null | undefined
 
 function snapshot(): readonly string[] {
-  const raw = readStorage(STORAGE_KEYS.bar)
+  const raw = memory !== undefined ? memory : readStorage(STORAGE_KEYS.bar)
   // Тот же текст — тот же массив: useSyncExternalStore требует стабильный снимок.
   if (raw !== cachedRaw) {
     cachedRaw = raw
@@ -52,13 +55,17 @@ function subscribe(listener: () => void): () => void {
 }
 
 function save(slugs: readonly string[]): void {
-  writeStorage(STORAGE_KEYS.bar, slugs.length ? JSON.stringify(slugs) : null)
-  if (readStorage(STORAGE_KEYS.bar) === null && slugs.length) {
-    // localStorage недоступен — держим бар хотя бы до перезагрузки страницы.
-    cachedRaw = JSON.stringify(slugs)
-    cached = slugs
-  }
+  const raw = slugs.length ? JSON.stringify(slugs) : null
+  writeStorage(STORAGE_KEYS.bar, raw)
+  // Проверяем, что записалось: при ошибке записи в хранилище осталось старое значение.
+  memory = readStorage(STORAGE_KEYS.bar) === raw ? undefined : raw
   for (const listener of listeners) listener()
+}
+
+/** Для тестов: забыть бар в памяти. */
+export function resetBarMemory(): void {
+  memory = undefined
+  cachedRaw = undefined
 }
 
 export interface Bar {

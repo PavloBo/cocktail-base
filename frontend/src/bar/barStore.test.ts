@@ -1,9 +1,13 @@
 import { act, renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '../lib/storage'
-import { MAX_BAR_SIZE, parseBar, useBar } from './barStore'
+import { MAX_BAR_SIZE, parseBar, resetBarMemory, useBar } from './barStore'
 
-afterEach(() => localStorage.clear())
+afterEach(() => {
+  vi.restoreAllMocks()
+  localStorage.clear()
+  resetBarMemory()
+})
 
 describe('parseBar', () => {
   it.each([
@@ -60,5 +64,26 @@ describe('useBar', () => {
     expect(result.current.isFull).toBe(true)
     act(() => result.current.add('one-more'))
     expect(result.current.slugs).toHaveLength(MAX_BAR_SIZE)
+  })
+
+  it('localStorage не принимает запись — бар живёт в памяти', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    })
+    const { result } = renderHook(() => useBar())
+    act(() => result.current.add('lime'))
+    act(() => result.current.add('mint'))
+    expect(result.current.slugs).toEqual(['lime', 'mint'])
+    expect(localStorage.getItem(STORAGE_KEYS.bar)).toBeNull()
+  })
+
+  it('переполненное хранилище со старым баром — изменения не теряются', () => {
+    localStorage.setItem(STORAGE_KEYS.bar, '["rum"]')
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    })
+    const { result } = renderHook(() => useBar())
+    act(() => result.current.add('lime'))
+    expect(result.current.slugs).toEqual(['rum', 'lime'])
   })
 })

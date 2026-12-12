@@ -1,11 +1,13 @@
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useMatch } from '../api/catalog'
-import type { MatchResult } from '../api/types'
+import type { IngredientRef, MatchResult } from '../api/types'
 import { CocktailCard } from '../components/CocktailCard'
 import { Pagination } from '../components/Pagination'
 import { Loading, LoadError } from '../components/QueryState'
 import { localePath, useLanguage } from '../i18n/useLanguage'
+import { isOutOfRange } from '../lib/pagination'
 import { MATCH_GROUPS as GROUPS, useBar } from './barStore'
 
 const PAGE_SIZE = 12
@@ -13,7 +15,8 @@ const PAGE_SIZE = 12
 interface Props {
   group: number
   page: number
-  onChange: (next: { group?: number; page?: number }) => void
+  /** replace — не плодить запись в истории (исправление номера страницы). */
+  onChange: (next: { group?: number; page?: number }, options?: { replace?: boolean }) => void
 }
 
 /** Результаты подбора: группы «можно приготовить» / «не хватает 1» / «не хватает 2». */
@@ -22,12 +25,32 @@ export function MatchResults({ group, page, onChange }: Props) {
   const bar = useBar()
   const match = useMatch(bar.slugs, { missing: group, page, pageSize: PAGE_SIZE })
   const counts = match.data?.counts ?? [0, 0, 0]
+  const heading = useRef<HTMLHeadingElement>(null)
+  // Что добавили кнопкой «+»: карточка с ней уходит в другую группу, поэтому
+  // объявляем это и переводим фокус на заголовок результатов.
+  const [added, setAdded] = useState<string | null>(null)
+
+  // Бар изменился, и в группе стало меньше страниц — на последнюю существующую.
+  const outOfRange = match.data && !match.isPlaceholderData && isOutOfRange(match.data, page)
+  const lastPage = match.data ? Math.max(1, Math.ceil(match.data.total / PAGE_SIZE)) : 1
+  useEffect(() => {
+    if (outOfRange) onChange({ page: lastPage }, { replace: true })
+  }, [outOfRange, lastPage, onChange])
+
+  const addMissing = (ingredient: IngredientRef) => {
+    bar.add(ingredient.slug)
+    setAdded(ingredient.name)
+    heading.current?.focus()
+  }
 
   return (
     <section aria-labelledby="bar-results" className="flex flex-col gap-4">
-      <h2 id="bar-results" className="text-xl font-semibold">
+      <h2 id="bar-results" ref={heading} tabIndex={-1} className="text-xl font-semibold">
         {t('bar.results')}
       </h2>
+      <p role="status" className="sr-only">
+        {added ? t('bar.added', { name: added }) : ''}
+      </p>
       {bar.slugs.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-muted">
           {t('bar.startHint')}
@@ -40,6 +63,11 @@ export function MatchResults({ group, page, onChange }: Props) {
                 key={value}
                 type="button"
                 aria-pressed={group === value}
+                aria-label={
+                  match.data
+                    ? t('bar.groupCount', { group: t(`bar.group${value}`), count: counts[value] })
+                    : undefined
+                }
                 onClick={() => onChange({ group: value, page: 1 })}
                 className={`rounded-full border px-3 py-1 text-sm ${
                   group === value
@@ -48,7 +76,7 @@ export function MatchResults({ group, page, onChange }: Props) {
                 }`}
               >
                 {t(`bar.group${value}`)}{' '}
-                <span className={group === value ? '' : 'text-muted'}>
+                <span className={group === value ? '' : 'text-muted'} aria-hidden="true">
                   {match.data ? counts[value] : '…'}
                 </span>
               </button>
@@ -58,6 +86,8 @@ export function MatchResults({ group, page, onChange }: Props) {
             <Loading />
           ) : match.isError ? (
             <LoadError onRetry={() => void match.refetch()} />
+          ) : outOfRange ? (
+            <Loading />
           ) : match.data.items.length === 0 ? (
             <p className="py-10 text-center text-muted">
               {counts.some((count) => count > 0) ? t('bar.groupEmpty') : t('bar.noResults')}
@@ -71,7 +101,7 @@ export function MatchResults({ group, page, onChange }: Props) {
                 {match.data.items.map((result) => (
                   <li key={result.cocktail.slug}>
                     <CocktailCard cocktail={result.cocktail}>
-                      <MatchDetails result={result} />
+                      <MatchDetails result={result} onAdd={addMissing} />
                     </CocktailCard>
                   </li>
                 ))}
@@ -89,7 +119,13 @@ export function MatchResults({ group, page, onChange }: Props) {
   )
 }
 
-function MatchDetails({ result }: { result: MatchResult }) {
+function MatchDetails({
+  result,
+  onAdd,
+}: {
+  result: MatchResult
+  onAdd: (ingredient: IngredientRef) => void
+}) {
   const { t } = useTranslation()
   const language = useLanguage()
   const bar = useBar()
@@ -102,7 +138,7 @@ function MatchDetails({ result }: { result: MatchResult }) {
           {result.missing.map((ingredient) => (
             <span
               key={ingredient.slug}
-              className="inline-flex items-center gap-1 rounded-full border border-border py-0.5 pr-0.5 pl-2"
+              className="inline-flex items-center gap-1 rounded-full border border-border pr-px pl-2"
             >
               <Link
                 to={localePath(language, `/ingredients/${ingredient.slug}`)}
@@ -112,11 +148,11 @@ function MatchDetails({ result }: { result: MatchResult }) {
               </Link>
               <button
                 type="button"
-                onClick={() => bar.add(ingredient.slug)}
+                onClick={() => onAdd(ingredient)}
                 disabled={bar.isFull}
                 aria-label={t('bar.addToBar', { name: ingredient.name })}
                 title={t('bar.addToBar', { name: ingredient.name })}
-                className="flex size-5 items-center justify-center rounded-full text-muted hover:bg-accent hover:text-on-accent disabled:opacity-40"
+                className="flex size-6 items-center justify-center rounded-full text-muted hover:bg-accent hover:text-on-accent disabled:opacity-40"
               >
                 <svg viewBox="0 0 20 20" className="size-3.5" aria-hidden="true">
                   <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="2" fill="none" />

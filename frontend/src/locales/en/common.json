@@ -176,7 +176,7 @@
     "cocktailCount_other": "{{count}} cocktails",
     "addToBar": "Add to my bar",
     "inBar": "In my bar",
-    "removeFromBar": "Remove from the bar"
+    "removeHint": "Press again to remove it from the bar."
   },
   "ingredients": {
     "title": "Ingredients",
@@ -247,7 +247,12 @@
     "addToBar": "Add “{{name}}” to the bar",
     "removeFromBar": "Remove “{{name}}” from the bar",
     "startHint": "Add ingredients and cocktails will appear here.",
-    "ingredientsFound": "Ingredients",
-    "noIngredients": "Nothing found."
+    "noIngredients": "Nothing found.",
+    "gone_one": "{{count}} ingredient is no longer in the catalog",
+    "gone_other": "{{count}} ingredients are no longer in the catalog",
+    "removeGone": "Remove",
+    "added": "Added to the bar: {{name}}",
+    "groupCount_one": "{{group}}: {{count}} cocktail",
+    "groupCount_other": "{{group}}: {{count}} cocktails"
   }
 }

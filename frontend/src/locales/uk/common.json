@@ -184,7 +184,7 @@
     "cocktailCount_other": "{{count}} коктейлю",
     "addToBar": "Додати до мого бару",
     "inBar": "Є в барі",
-    "removeFromBar": "Прибрати з бару"
+    "removeHint": "Натисніть ще раз, щоб прибрати з бару."
   },
   "ingredients": {
     "title": "Інгредієнти",
@@ -283,7 +283,16 @@
     "addToBar": "Додати «{{name}}» до бару",
     "removeFromBar": "Прибрати «{{name}}» з бару",
     "startHint": "Додайте інгредієнти — тут з’являться коктейлі.",
-    "ingredientsFound": "Інгредієнти",
-    "noIngredients": "Нічого не знайдено."
+    "noIngredients": "Нічого не знайдено.",
+    "gone_one": "{{count}} інгредієнт зник із каталогу",
+    "gone_few": "{{count}} інгредієнти зникли з каталогу",
+    "gone_many": "{{count}} інгредієнтів зникли з каталогу",
+    "gone_other": "{{count}} інгредієнта зникли з каталогу",
+    "removeGone": "Прибрати",
+    "added": "Додано до бару: {{name}}",
+    "groupCount_one": "{{group}}: {{count}} коктейль",
+    "groupCount_few": "{{group}}: {{count}} коктейлі",
+    "groupCount_many": "{{group}}: {{count}} коктейлів",
+    "groupCount_other": "{{group}}: {{count}} коктейлю"
   }
 }

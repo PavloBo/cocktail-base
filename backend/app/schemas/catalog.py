@@ -6,7 +6,7 @@ name — на запрошенном языке; is_fallback=True, если пе
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.constants import MAX_BAR_SIZE, SLUG_PATTERN
 
@@ -130,6 +130,9 @@ class MatchPage(Page[MatchResult]):
 
 
 class MatchRequest(BaseModel):
+    # Лишние поля — ошибка, а не молчаливый игнор (заодно не разбираем мусор).
+    model_config = ConfigDict(extra="forbid")
+
     ingredients: list[Annotated[str, StringConstraints(pattern=SLUG_PATTERN, max_length=100)]] = (
         Field(max_length=MAX_BAR_SIZE, description=f"Slug ингредиентов бара (до {MAX_BAR_SIZE})")
     )
@@ -137,3 +140,11 @@ class MatchRequest(BaseModel):
     missing: int | None = Field(
         default=None, ge=0, le=2, description="Только группу с ровно таким числом недостающих"
     )
+
+    @model_validator(mode="after")
+    def missing_within_limit(self) -> "MatchRequest":
+        # Запрошенная группа важнее лимита: «только группу 2» при max_missing=0
+        # отдаёт группу 2, а не молча пустую выдачу.
+        if self.missing is not None and self.missing > self.max_missing:
+            self.max_missing = self.missing
+        return self

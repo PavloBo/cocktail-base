@@ -169,7 +169,14 @@ export function mockCatalogApi({ total = 444, nonAlcoholic = 44 }: Options = {})
         body.missing === undefined
           ? results
           : results.filter((r) => r.missing.length === body.missing)
-      return json({ items, total: items.length, page: 1, page_size: 12, counts })
+      const page = Number(url.searchParams.get('page') ?? 1)
+      return json({
+        items: page > 1 ? [] : items,
+        total: items.length,
+        page,
+        page_size: 12,
+        counts,
+      })
     }
     if (path === '/search') {
       const q = (url.searchParams.get('q') ?? '').toLowerCase()

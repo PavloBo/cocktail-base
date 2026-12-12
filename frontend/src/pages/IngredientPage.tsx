@@ -139,30 +139,24 @@ function BarToggle({ slug }: { slug: string }) {
   const { t } = useTranslation()
   const bar = useBar()
   const inBar = bar.has(slug)
+  // Одна кнопка-переключатель: элемент остаётся на месте, фокус не теряется.
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      {inBar ? (
-        <>
-          <span className="inline-flex items-center gap-1.5 font-medium text-success">
-            <svg viewBox="0 0 20 20" className="size-4" aria-hidden="true">
-              <path d="M4 10.5l4 4 8-9" stroke="currentColor" strokeWidth="2.2" fill="none" />
-            </svg>
-            {t('ingredient.inBar')}
-          </span>
-          <button type="button" className="link text-sm" onClick={() => bar.remove(slug)}>
-            {t('ingredient.removeFromBar')}
-          </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={bar.isFull}
-          onClick={() => bar.add(slug)}
-        >
-          {t('ingredient.addToBar')}
-        </button>
-      )}
+      <button
+        type="button"
+        aria-pressed={inBar}
+        className={`btn gap-1.5 ${inBar ? 'btn-secondary' : 'btn-primary'}`}
+        disabled={!inBar && bar.isFull}
+        onClick={() => bar.toggle(slug)}
+      >
+        {inBar && (
+          <svg viewBox="0 0 20 20" className="size-4 text-success" aria-hidden="true">
+            <path d="M4 10.5l4 4 8-9" stroke="currentColor" strokeWidth="2.2" fill="none" />
+          </svg>
+        )}
+        {inBar ? t('ingredient.inBar') : t('ingredient.addToBar')}
+      </button>
+      {inBar && <span className="text-sm text-muted">{t('ingredient.removeHint')}</span>}
     </div>
   )
 }

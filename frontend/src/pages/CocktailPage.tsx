@@ -222,12 +222,13 @@ function IngredientLine({
   const language = useLanguage()
   const bar = useBar()
   const inBar = bar.has(line.ingredient.slug)
-  // Как в подборе: годится замена из бара или базовая (сахарный сироп → сахар).
+  // Как в подборе: сначала замена из бара, потом базовая (сахарный сироп → сахар).
   // Сам базовый ингредиент не отмечаем — он «есть» всегда; без бара отметок нет вовсе.
   const substituteInBar =
     inBar || line.ingredient.is_basic || bar.slugs.length === 0
       ? undefined
-      : line.substitutes.find((substitute) => bar.has(substitute.slug) || substitute.is_basic)
+      : (line.substitutes.find((substitute) => bar.has(substitute.slug)) ??
+        line.substitutes.find((substitute) => substitute.is_basic))
   const amount = displayAmount(line.amount, line.unit, servings, system, i18n.language)
   // Ключ единицы вычисляется во время выполнения — типизированный t тут не поможет.
   const unitLabel = amount.unit
