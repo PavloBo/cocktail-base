@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
@@ -11,54 +11,93 @@ interface Props {
 const FOCUSABLE =
   'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-/** Модальный диалог: фокус внутри, Esc закрывает, после закрытия фокус возвращается. */
+/**
+ * Модальный диалог. Всё остальное на странице получает `inert` — туда нельзя
+ * попасть ни мышью, ни клавиатурой. Esc закрывает; после закрытия фокус
+ * возвращается на открывшую кнопку, а если её уже нет — на основное содержимое.
+ */
 export function AgeGateModal({ onConfirm, onDecline, onDismiss }: Props) {
   const { t } = useTranslation()
+  const [host] = useState(() => document.createElement('div'))
   const dialogRef = useRef<HTMLDivElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
+  const dismissRef = useRef(onDismiss)
   const titleId = useId()
   const textId = useId()
 
   useEffect(() => {
+    dismissRef.current = onDismiss
+  }, [onDismiss])
+
+  useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null
+    document.body.append(host)
+    const siblings = [...document.body.children].filter(
+      (element): element is HTMLElement => element !== host && element instanceof HTMLElement,
+    )
+    // Атрибут, а не свойство: так его видят и тесты (jsdom), и браузер.
+    const wasInert = siblings.map((element) => element.hasAttribute('inert'))
+    for (const element of siblings) element.setAttribute('inert', '')
     const { overflow } = document.body.style
     document.body.style.overflow = 'hidden'
     confirmRef.current?.focus()
-    return () => {
-      document.body.style.overflow = overflow
-      previouslyFocused?.focus?.()
-    }
-  }, [])
 
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation()
-      onDismiss()
-      return
+    // Слушаем на document: фокус может оказаться на <body> (например, после клика по фону).
+    const onKeyDown = (event: KeyboardEvent) => {
+      const dialog = dialogRef.current
+      if (!dialog) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        dismissRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)]
+      if (items.length === 0) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      if (!dialog.contains(active)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
+      }
     }
-    if (event.key !== 'Tab' || !dialogRef.current) return
-    const items = [...dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
-    if (items.length === 0) return
-    const first = items[0]
-    const last = items[items.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
+    document.addEventListener('keydown', onKeyDown)
+
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      siblings.forEach((element, index) => {
+        if (!wasInert[index]) element.removeAttribute('inert')
+      })
+      document.body.style.overflow = overflow
+      host.remove()
+      const target = previouslyFocused?.isConnected
+        ? previouslyFocused
+        : document.getElementById('main')
+      target?.focus?.()
     }
-  }
+  }, [host])
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      // Клик по фону не уводит фокус из диалога.
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) event.preventDefault()
+      }}
+    >
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={textId}
-        onKeyDown={onKeyDown}
         className="relative w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-xl"
       >
         <button
@@ -87,6 +126,6 @@ export function AgeGateModal({ onConfirm, onDecline, onDismiss }: Props) {
         </div>
       </div>
     </div>,
-    document.body,
+    host,
   )
 }

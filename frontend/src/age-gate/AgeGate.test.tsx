@@ -92,6 +92,26 @@ describe('гейт 18+', () => {
     expect(confirm).toHaveFocus()
   })
 
+  it('Esc работает, даже если фокус ушёл на страницу, и Tab возвращает его в диалог', async () => {
+    const user = userEvent.setup()
+    renderGated(true)
+    ;(document.activeElement as HTMLElement).blur()
+    expect(document.body).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+    ;(document.activeElement as HTMLElement).blur()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('уход со страницы с алкогольным контентом закрывает модалку', () => {
+    const { unmount } = renderGated(true)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    unmount()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(document.body.style.overflow).toBe('')
+  })
+
   it('ответ из другой вкладки применяется', () => {
     renderGated(true)
     act(() => {

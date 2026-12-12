@@ -21,7 +21,10 @@ export function Header() {
         <Link to={localePath(language)} className="text-xl font-semibold tracking-tight">
           {t('site.name')}
         </Link>
-        <nav aria-label={t('nav.label')} className="order-last w-full sm:order-none sm:w-auto">
+        <div className="order-last w-full md:hidden">
+          <SearchBox />
+        </div>
+        <nav aria-label={t('nav.label')} className="w-full sm:w-auto">
           <ul className="flex gap-4">
             {NAV.map(({ path, key }) => (
               <li key={path}>

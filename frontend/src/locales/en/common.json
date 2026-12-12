@@ -6,11 +6,9 @@
   "nav": {
     "label": "Main navigation",
     "skipToContent": "Skip to content",
-    "home": "Home",
     "cocktails": "Cocktails",
     "ingredients": "Ingredients",
-    "bar": "My bar",
-    "about": "About"
+    "bar": "My bar"
   },
   "search": {
     "label": "Search cocktails",
@@ -43,7 +41,7 @@
   },
   "home": {
     "title": "Cocktails from what you have at home",
-    "lead": "Alcoholic and alcohol-free cocktail recipes, matching by your bar, ingredient substitutes and serving scaling.",
+    "lead": "Alcoholic and alcohol-free cocktail recipes, ideas based on what's in your bar, ingredient substitutes and recipes scaled to any number of servings.",
     "count_one": "{{count}} cocktail in the database",
     "count_other": "{{count}} cocktails in the database",
     "countLoading": "Counting cocktails…",

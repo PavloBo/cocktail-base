@@ -31,13 +31,16 @@ export function SearchBox({ size = 'small' }: { size?: 'small' | 'large' }) {
         onChange={(event) => setQuery(event.target.value)}
         placeholder={t('search.placeholder')}
         maxLength={100}
-        className={`min-w-0 flex-1 rounded-full border border-border bg-surface px-4 placeholder:text-muted ${
+        className={`min-w-0 flex-1 rounded-full border border-input-border bg-surface px-4 placeholder:text-muted ${
           large ? 'py-3 text-lg' : 'py-1.5'
         }`}
       />
-      <button type="submit" className={`btn btn-primary ${large ? '' : 'sr-only'}`}>
-        {t('search.submit')}
-      </button>
+      {/* В шапке кнопки нет: форму отправляет Enter. */}
+      {large && (
+        <button type="submit" className="btn btn-primary">
+          {t('search.submit')}
+        </button>
+      )}
     </form>
   )
 }

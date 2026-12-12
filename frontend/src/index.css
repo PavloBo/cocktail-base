@@ -4,72 +4,78 @@
  * Дизайн-токены: приглушённая палитра.
  * Тема: атрибут data-theme на <html> («light» | «dark»); без атрибута — как в ОС.
  * Атрибут ставит скрипт в index.html до отрисовки и ThemeProvider при переключении.
+ * Значения — в --token-*, Tailwind видит их как --color-* (bg-surface, text-muted, …).
+ * input-border — рамка полей ввода, контраст с фоном ≥ 3:1 (WCAG 1.4.11).
  */
 :root {
-  --color-bg: #f7f4ef;
-  --color-surface: #fffdf9;
-  --color-text: #2b2724;
-  --color-muted: #6b645d;
-  --color-accent: #8a5a3f;
-  --color-on-accent: #ffffff;
-  --color-border: #e3ddd4;
-  --color-success: #4b7556;
-  --color-warning: #9a6a25;
+  --token-bg: #f7f4ef;
+  --token-surface: #fffdf9;
+  --token-text: #2b2724;
+  --token-muted: #6b645d;
+  --token-accent: #8a5a3f;
+  --token-on-accent: #ffffff;
+  --token-border: #e3ddd4;
+  --token-input-border: #8f867b;
+  --token-success: #4b7556;
+  --token-warning: #8a5e1f;
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --color-bg: #1b1a19;
-  --color-surface: #252321;
-  --color-text: #ece7e1;
-  --color-muted: #a8a097;
-  --color-accent: #d1a283;
-  --color-on-accent: #1b1a19;
-  --color-border: #3a3733;
-  --color-success: #8fb99a;
-  --color-warning: #d6aa62;
+  --token-bg: #1b1a19;
+  --token-surface: #252321;
+  --token-text: #ece7e1;
+  --token-muted: #a8a097;
+  --token-accent: #d1a283;
+  --token-on-accent: #1b1a19;
+  --token-border: #3a3733;
+  --token-input-border: #7d756b;
+  --token-success: #8fb99a;
+  --token-warning: #d6aa62;
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --color-bg: #1b1a19;
-    --color-surface: #252321;
-    --color-text: #ece7e1;
-    --color-muted: #a8a097;
-    --color-accent: #d1a283;
-    --color-on-accent: #1b1a19;
-    --color-border: #3a3733;
-    --color-success: #8fb99a;
-    --color-warning: #d6aa62;
+    --token-bg: #1b1a19;
+    --token-surface: #252321;
+    --token-text: #ece7e1;
+    --token-muted: #a8a097;
+    --token-accent: #d1a283;
+    --token-on-accent: #1b1a19;
+    --token-border: #3a3733;
+    --token-input-border: #7d756b;
+    --token-success: #8fb99a;
+    --token-warning: #d6aa62;
     color-scheme: dark;
   }
 }
 
 @theme inline {
-  --color-bg: var(--color-bg);
-  --color-surface: var(--color-surface);
-  --color-text: var(--color-text);
-  --color-muted: var(--color-muted);
-  --color-accent: var(--color-accent);
-  --color-on-accent: var(--color-on-accent);
-  --color-border: var(--color-border);
-  --color-success: var(--color-success);
-  --color-warning: var(--color-warning);
+  --color-bg: var(--token-bg);
+  --color-surface: var(--token-surface);
+  --color-text: var(--token-text);
+  --color-muted: var(--token-muted);
+  --color-accent: var(--token-accent);
+  --color-on-accent: var(--token-on-accent);
+  --color-border: var(--token-border);
+  --color-input-border: var(--token-input-border);
+  --color-success: var(--token-success);
+  --color-warning: var(--token-warning);
   --font-sans: 'Inter Variable', Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
 }
 
 body {
   margin: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
+  background: var(--token-bg);
+  color: var(--token-text);
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.6;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--token-accent);
   outline-offset: 2px;
 }
 
@@ -88,16 +94,16 @@ body {
     opacity: 0.9;
   }
   .btn-primary {
-    background: var(--color-accent);
-    color: var(--color-on-accent);
+    background: var(--token-accent);
+    color: var(--token-on-accent);
   }
   .btn-secondary {
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--token-border);
     background: transparent;
-    color: var(--color-text);
+    color: var(--token-text);
   }
   .link {
-    color: var(--color-accent);
+    color: var(--token-accent);
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
@@ -108,7 +114,7 @@ body {
     top: -4rem;
     z-index: 60;
     border-radius: 0.5rem;
-    background: var(--color-surface);
+    background: var(--token-surface);
     padding: 0.5rem 1rem;
   }
   .skip-link:focus {

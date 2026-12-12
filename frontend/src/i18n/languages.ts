@@ -10,6 +10,13 @@ export const LANGUAGE_NAMES: Record<Language, string> = {
   en: 'English',
 }
 
+/** Короткая подпись в переключателе: «UK» легко спутать с Великобританией. */
+export const LANGUAGE_LABELS: Record<Language, string> = {
+  ru: 'RU',
+  uk: 'UA',
+  en: 'EN',
+}
+
 export function isLanguage(value: string | undefined | null): value is Language {
   return LANGUAGES.includes(value as Language)
 }

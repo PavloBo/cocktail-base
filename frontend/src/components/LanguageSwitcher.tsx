@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
-import { LANGUAGE_NAMES, LANGUAGES, switchLanguagePath } from '../i18n/languages'
+import { LANGUAGE_LABELS, LANGUAGE_NAMES, LANGUAGES, switchLanguagePath } from '../i18n/languages'
 import { useLanguage } from '../i18n/useLanguage'
 import { STORAGE_KEYS, writeStorage } from '../lib/storage'
 
 export function LanguageSwitcher() {
   const { t } = useTranslation()
   const current = useLanguage()
-  const { pathname, search } = useLocation()
+  const { pathname, search, hash } = useLocation()
 
   return (
     <nav
@@ -17,17 +17,18 @@ export function LanguageSwitcher() {
       {LANGUAGES.map((language) => (
         <Link
           key={language}
-          to={switchLanguagePath(pathname, search, language)}
+          to={switchLanguagePath(pathname, search, language) + hash}
           hrefLang={language}
           lang={language}
+          aria-label={LANGUAGE_NAMES[language]}
           title={LANGUAGE_NAMES[language]}
           aria-current={language === current ? 'true' : undefined}
           onClick={() => writeStorage(STORAGE_KEYS.language, language)}
-          className={`rounded-full px-2.5 py-1 uppercase ${
+          className={`rounded-full px-2.5 py-1 ${
             language === current ? 'bg-accent text-on-accent' : 'text-muted hover:text-text'
           }`}
         >
-          {language}
+          {LANGUAGE_LABELS[language]}
         </Link>
       ))}
     </nav>

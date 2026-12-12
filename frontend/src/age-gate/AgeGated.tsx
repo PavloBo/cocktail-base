@@ -14,12 +14,15 @@ interface Props {
  */
 export function AgeGated({ isAlcoholic, children }: Props) {
   const { t } = useTranslation()
-  const { status, requestConfirmation } = useAgeGate()
+  const { status, requestConfirmation, dismiss } = useAgeGate()
   const gated = needsAgeGate(isAlcoholic, status)
 
   useEffect(() => {
     if (gated && status === 'unknown') requestConfirmation()
   }, [gated, status, requestConfirmation])
+
+  // Ушли со страницы с алкогольным контентом — вопрос больше не нужен.
+  useEffect(() => dismiss, [dismiss])
 
   if (!gated) return children
 

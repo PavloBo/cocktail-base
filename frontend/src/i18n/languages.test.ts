@@ -26,6 +26,17 @@ describe('языки', () => {
     expect(switchLanguagePath('/de/about', '', 'en')).toBe('/en/de/about')
   })
 
+  it('у каждого языка есть все формы множественного числа', () => {
+    for (const [language, dictionary] of Object.entries({ ru, uk, en })) {
+      const categories = new Intl.PluralRules(language).resolvedOptions().pluralCategories
+      const plural = keys(dictionary).filter((key) => /_(one|few|many|other)$/.test(key))
+      const bases = new Set(plural.map((key) => key.replace(/_[a-z]+$/, '')))
+      for (const base of bases) {
+        for (const category of categories) expect(plural).toContain(`${base}_${category}`)
+      }
+    }
+  })
+
   it('во всех словарях одинаковые ключи', () => {
     const base = withoutPlurals(keys(ru))
     expect(withoutPlurals(keys(uk))).toEqual(base)

@@ -31,8 +31,8 @@ export function HomePage() {
       </h1>
       <p className="text-lg text-muted">{t('home.lead')}</p>
       <SearchBox size="large" />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted" aria-live="polite">
-        <span data-testid="cocktail-count">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
+        <span data-testid="cocktail-count" aria-live="polite">
           {count.isPending
             ? t('home.countLoading')
             : count.isError

@@ -22,4 +22,6 @@ export const routes: RouteObject[] = [
       { path: '*', element: <NotFoundPage /> },
     ],
   },
+  // Всё, что не начинается с сегмента языка (например, «//example.com/x»), — 404 в раскладке.
+  { path: '*', element: <Layout />, errorElement: <ErrorPage /> },
 ]

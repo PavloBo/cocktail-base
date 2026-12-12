@@ -1,10 +1,11 @@
-import { useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { AppProviders } from './AppProviders'
 import { routes } from './routes'
 
+// Один роутер на приложение (в StrictMode useState-инициализатор вызывается дважды).
+const router = createBrowserRouter(routes)
+
 export function App() {
-  const [router] = useState(() => createBrowserRouter(routes))
   return (
     <AppProviders>
       <RouterProvider router={router} />

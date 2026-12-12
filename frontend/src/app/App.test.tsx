@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '../lib/storage'
@@ -38,12 +38,12 @@ describe('маршруты и язык', () => {
     const { router } = renderApp('/ru/about')
     expect(screen.getByRole('heading', { level: 1, name: 'О сайте' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('link', { name: 'en' }))
+    await user.click(screen.getByRole('link', { name: 'English' }))
     expect(router.state.location.pathname).toBe('/en/about')
     expect(await screen.findByRole('heading', { level: 1, name: 'About' })).toBeInTheDocument()
     expect(document.documentElement.lang).toBe('en')
     expect(localStorage.getItem(STORAGE_KEYS.language)).toBe('en')
-    expect(screen.getByRole('link', { name: 'en' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute('aria-current', 'true')
   })
 
   it('неизвестная страница — 404 внутри раскладки', () => {
@@ -57,6 +57,28 @@ describe('маршруты и язык', () => {
     renderApp('/de/about')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
     expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('путь без языка (в том числе «//host») — 404, а не ошибка', () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['ru'])
+    renderApp('//example.com/x')
+    expect(screen.getByRole('heading', { name: 'Страница не найдена' })).toBeInTheDocument()
+  })
+
+  it('префикс языка в верхнем регистре исправляется', async () => {
+    const { router } = renderApp('/RU/about?x=1#privacy')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ru/about'))
+    expect(router.state.location.search).toBe('?x=1')
+    expect(router.state.location.hash).toBe('#privacy')
+  })
+
+  it('переключатель языка сохраняет якорь', () => {
+    renderApp('/ru/about#privacy')
+    expect(screen.getByRole('link', { name: 'Українська' })).toHaveAttribute(
+      'href',
+      '/uk/about#privacy',
+    )
+    expect(screen.getByRole('link', { name: 'Українська' })).toHaveTextContent('UA')
   })
 
   it('поиск из шапки ведёт в каталог с запросом', async () => {
@@ -97,6 +119,16 @@ describe('тема', () => {
     expect(localStorage.getItem(STORAGE_KEYS.theme)).toBeNull()
   })
 
+  it('тема из другой вкладки применяется', () => {
+    renderApp('/ru/about')
+    act(() => {
+      localStorage.setItem(STORAGE_KEYS.theme, 'dark')
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEYS.theme }))
+    })
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(screen.getByRole('button', { name: /^Тема: тёмная/ })).toBeInTheDocument()
+  })
+
   it('сохранённая тема применяется при запуске', () => {
     localStorage.setItem(STORAGE_KEYS.theme, 'dark')
     renderApp('/ru/about')
@@ -134,6 +166,36 @@ describe('главная и гейт 18+', () => {
     await user.click(screen.getByRole('button', { name: 'Нет' }))
     expect(screen.getByText('В базе 44 коктейля')).toBeInTheDocument()
     expect(localStorage.getItem(STORAGE_KEYS.ageGate)).toBe('declined')
+  })
+
+  it('после «Да» фокус переходит на содержимое, а не теряется', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    renderApp('/ru')
+    await user.click(await screen.findByRole('button', { name: 'Показать алкогольные' }))
+    await user.click(screen.getByRole('button', { name: 'Да, мне есть 18' }))
+    expect(document.getElementById('main')).toHaveFocus()
+  })
+
+  it('пока открыта модалка, остальная страница недоступна', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    const { container } = renderApp('/ru')
+    await user.click(await screen.findByRole('button', { name: 'Показать алкогольные' }))
+    expect(container).toHaveAttribute('inert')
+    expect(screen.getByRole('dialog').closest('[inert]')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Нет' }))
+    expect(container).not.toHaveAttribute('inert')
+  })
+
+  it('переход на другую страницу закрывает модалку', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    const { router } = renderApp('/ru')
+    await user.click(await screen.findByRole('button', { name: 'Показать алкогольные' }))
+    await act(() => router.navigate('/ru/about'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(document.body.style.overflow).toBe('')
   })
 
   it('ошибка сервера показывается без падения', async () => {
