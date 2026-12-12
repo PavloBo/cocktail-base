@@ -114,11 +114,15 @@ def parse_measure(raw: str | None) -> Measure:
     # «Juice of 1/2», «Twist of» — количество относится к самому фрукту.
     if low.startswith("juice of"):
         match = AMOUNT_RE.match(low.removeprefix("juice of").strip())
-        amount = parse_number(match["first"]) if match else Fraction(1)
-        return Measure(to_decimal(amount), "piece", text)
+        try:
+            amount = parse_number(match["first"]) if match else Fraction(1)
+        except (ValueError, ZeroDivisionError):
+            return Measure(None, None, text)
+        return Measure(to_decimal(amount) or None, "piece" if amount else None, text)
     if low.startswith("twist of"):
         return Measure(Decimal(1), "twist", text)
 
+    low = low.removeprefix("add ")  # «Add 10 oz»
     match = AMOUNT_RE.match(low)
     if match is None:
         unit = find_unit(low)

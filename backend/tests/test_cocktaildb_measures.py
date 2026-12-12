@@ -53,6 +53,7 @@ from app.importers.cocktaildb.measures import UNIT_WORDS, parse_measure
         ("Fill with", None, "top"),
         ("to fill", None, "top"),
         ("full glass", None, "top"),
+        ("Add 10 oz", "300.0", "ml"),
     ],
 )
 def test_parse_measure(raw: str, amount: str | None, unit: str | None) -> None:
@@ -62,7 +63,9 @@ def test_parse_measure(raw: str, amount: str | None, unit: str | None) -> None:
     assert measure.text == " ".join(raw.split())  # исходная запись сохраняется всегда
 
 
-@pytest.mark.parametrize("raw", ["to taste", "1 bottle", "2 inch strips", "crushed", "Chopped"])
+@pytest.mark.parametrize(
+    "raw", ["to taste", "1 bottle", "2 inch strips", "crushed", "Chopped", "Juice of 1/0"]
+)
 def test_unparsed_measures_keep_text_only(raw: str) -> None:
     measure = parse_measure(raw)
     assert (measure.amount, measure.unit, measure.text) == (None, None, raw)

@@ -45,11 +45,13 @@ UNIT_CHECK = "unit IS NULL OR unit IN ({})".format(", ".join(f"'{u}'" for u in U
 
 def upgrade() -> None:
     """Upgrade schema."""
-    # Units outside the list cannot be converted reliably: keep the original text.
+    # Units outside the list cannot be converted reliably: keep the original text and
+    # drop the number too, otherwise it would show up without a unit. SET expressions
+    # see the old row, so amount_text is built before amount is cleared.
     op.execute(
         "UPDATE cocktail_ingredients "
         "SET amount_text = COALESCE(amount_text, trim(concat(amount::text, ' ', unit))), "
-        f"unit = NULL WHERE NOT ({UNIT_CHECK})"
+        f"amount = NULL, unit = NULL WHERE NOT ({UNIT_CHECK})"
     )
     # Short name: the naming convention adds the "ck_cocktail_ingredients_" prefix.
     op.create_check_constraint("unit", "cocktail_ingredients", UNIT_CHECK)

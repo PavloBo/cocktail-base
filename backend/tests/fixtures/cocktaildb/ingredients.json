@@ -159,5 +159,54 @@
   "strType": "Vodka",
   "strAlcohol": "Yes",
   "strABV": "40"
- }
+ },
+ "anis": {
+  "idIngredient": "21",
+  "strIngredient": "Anis",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "carbonated water": {
+  "idIngredient": "89",
+  "strIngredient": "Carbonated Water",
+  "strDescription": null,
+  "strType": "Water",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "club soda": {
+  "idIngredient": "127",
+  "strIngredient": "Club Soda",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "ice": {
+  "idIngredient": "270",
+  "strIngredient": "Ice",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "dark rum": {
+  "idIngredient": "179",
+  "strIngredient": "Dark Rum",
+  "strDescription": null,
+  "strType": "Rum",
+  "strAlcohol": "Yes",
+  "strABV": "40"
+ },
+ "plum liqueur": {
+  "idIngredient": "99990",
+  "strIngredient": "Plum Liqueur",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "lime!": null
 }

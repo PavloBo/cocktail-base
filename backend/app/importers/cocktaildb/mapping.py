@@ -80,6 +80,7 @@ ALCOHOLIC_OVERRIDES: dict[str, Decimal] = {
     "everclear": Decimal("95"),
     "benedictine": Decimal("40"),
     "lillet": Decimal("17"),
+    "anis": Decimal("40"),  # анисовый ликёр; в источнике тип пуст и «No»
     "anisette": Decimal("25"),
     "dark creme de cacao": Decimal("25"),
     "firewater": Decimal("50"),
@@ -89,6 +90,10 @@ ALCOHOLIC_OVERRIDES: dict[str, Decimal] = {
     "orange bitters": Decimal("28"),
     "peychaud bitters": Decimal("35"),
 }
+
+# Категории, в которых безалкогольного не бывает: страховка для гейта 18+
+# («при сомнении — алкогольный», SPEC §7), если источник ошибся с флагом.
+ALWAYS_ALCOHOLIC_CATEGORIES = {"spirits", "liqueurs", "bitters", "wine-beer"}
 
 # Типы, которые сами по себе означают алкоголь (на случай пустого strAlcohol).
 ALCOHOLIC_TYPES = {
