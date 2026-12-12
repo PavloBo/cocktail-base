@@ -229,11 +229,12 @@ class Cocktail(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     slug: Mapped[str] = mapped_column(String(100))
-    # Вычисляется автоматически из ингредиентов (см. app.models.events);
-    # is_alcoholic_override, если задан, имеет приоритет.
-    is_alcoholic: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false", index=True
-    )
+    # Только для чтения: вычисляет триггер БД (миграция compute_cocktail_is_alcoholic) —
+    # COALESCE(is_alcoholic_override, есть ли в рецепте алкогольный ингредиент).
+    # Триггер срабатывает при любом изменении (ORM, Core, импорт), запись значения
+    # из приложения всё равно перезаписывается. ORM-объекты обновляются после flush
+    # (см. app.models.events).
+    is_alcoholic: Mapped[bool] = mapped_column(Boolean, server_default="false", index=True)
     is_alcoholic_override: Mapped[bool | None] = mapped_column(Boolean)
     abv_estimate: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
     glass: Mapped[str | None] = mapped_column(String(32))
@@ -258,11 +259,6 @@ class Cocktail(TimestampMixin, Base):
         passive_deletes=True,
     )
     tags: Mapped[list[Tag]] = relationship(secondary=cocktail_tags, passive_deletes=True)
-
-    def compute_is_alcoholic(self) -> bool:
-        if self.is_alcoholic_override is not None:
-            return self.is_alcoholic_override
-        return any(link.ingredient.is_alcoholic for link in self.ingredients if link.ingredient)
 
 
 class CocktailTranslation(Base):

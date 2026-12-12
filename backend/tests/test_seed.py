@@ -1,20 +1,60 @@
-from sqlalchemy import select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
 from app.core.constants import LOCALES
-from app.models import Cocktail, Ingredient
+from app.models import Cocktail, CocktailIngredient, Ingredient
 from app.seed import seed
 from app.seed_data import COCKTAILS, INGREDIENTS
 
 
 def test_seed_is_idempotent(db: Session) -> None:
     first = seed(db)
+    db.expunge_all()  # второй прогон читает всё из БД, а не из identity map
     second = seed(db)
     assert first == second
     assert first["cocktails"] == len(COCKTAILS) == 10
     assert first["ingredients"] == len(INGREDIENTS) == 30
     assert first["categories"] == 8
     assert first["substitutions"] == 5
+
+
+def recipe(db: Session, slug: str) -> list[str]:
+    stmt = (
+        select(Ingredient.slug)
+        .join(CocktailIngredient, CocktailIngredient.ingredient_id == Ingredient.id)
+        .join(Cocktail, Cocktail.id == CocktailIngredient.cocktail_id)
+        .where(Cocktail.slug == slug)
+        .order_by(CocktailIngredient.sort_order)
+    )
+    return list(db.scalars(stmt))
+
+
+def test_seed_restores_recipe_changed_in_db(db: Session) -> None:
+    seed(db)
+    db.commit()
+    expected = recipe(db, "mojito")
+    mojito_id = db.scalar(select(Cocktail.id).where(Cocktail.slug == "mojito"))
+    ids = dict(db.execute(select(Ingredient.slug, Ingredient.id)).all())
+
+    # Кто-то удалил строку рецепта и добавил лишнюю — в обход ORM.
+    db.execute(
+        delete(CocktailIngredient).where(
+            CocktailIngredient.cocktail_id == mojito_id,
+            CocktailIngredient.ingredient_id == ids["mint"],
+        )
+    )
+    db.execute(
+        insert(CocktailIngredient).values(
+            cocktail_id=mojito_id, ingredient_id=ids["cola"], sort_order=99
+        )
+    )
+    db.expunge_all()
+    assert "mint" not in recipe(db, "mojito")
+
+    seed(db)
+    db.expunge_all()
+    assert recipe(db, "mojito") == expected
+    assert "cola" not in expected
 
 
 def test_seed_data_is_complete(db: Session) -> None:

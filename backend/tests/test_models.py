@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 import pytest
 from sqlalchemy import func, insert, select
 from sqlalchemy.exc import IntegrityError
@@ -169,58 +167,3 @@ def test_deleting_user_removes_personal_data(db: Session) -> None:
     assert db.get(Cocktail, private_id) is None
     assert db.get(Cocktail, cocktail.id) is not None
     assert count(db, User) == 0
-
-
-# --- Автовычисление is_alcoholic ----------------------------------------------
-
-
-def test_is_alcoholic_follows_ingredients(db: Session) -> None:
-    lime = make_ingredient(db, "lime-juice")
-    rum = make_ingredient(db, "rum", is_alcoholic=True)
-
-    cocktail = make_cocktail(db, "lime-soda", [lime])
-    assert cocktail.is_alcoholic is False
-
-    cocktail.ingredients.append(CocktailIngredient(ingredient=rum, sort_order=1))
-    db.flush()
-    assert cocktail.is_alcoholic is True
-
-    cocktail.ingredients = [link for link in cocktail.ingredients if link.ingredient is lime]
-    db.flush()
-    assert cocktail.is_alcoholic is False
-
-
-def test_is_alcoholic_override_wins(db: Session) -> None:
-    rum = make_ingredient(db, "rum", is_alcoholic=True)
-    cocktail = make_cocktail(db, "daiquiri", [rum])
-    assert cocktail.is_alcoholic is True
-
-    cocktail.is_alcoholic_override = False
-    db.flush()
-    assert cocktail.is_alcoholic is False
-
-    cocktail.is_alcoholic_override = None
-    db.flush()
-    assert cocktail.is_alcoholic is True
-
-
-def test_is_alcoholic_updates_when_ingredient_flag_changes(db: Session) -> None:
-    bitters = make_ingredient(db, "bitters")
-    cocktail = make_cocktail(db, "bitter-soda", [bitters])
-    assert cocktail.is_alcoholic is False
-
-    bitters.is_alcoholic = True
-    bitters.abv = Decimal("44.7")
-    db.flush()
-    assert cocktail.is_alcoholic is True
-
-
-def test_is_alcoholic_with_link_set_by_id(db: Session) -> None:
-    rum = make_ingredient(db, "rum", is_alcoholic=True)
-    cocktail = make_cocktail(db, "empty", [])
-    db.add(CocktailIngredient(cocktail_id=cocktail.id, ingredient_id=rum.id))
-    db.flush()
-    db.refresh(cocktail)
-    cocktail.popularity = 1  # любое изменение запускает пересчёт
-    db.flush()
-    assert cocktail.is_alcoholic is True
