@@ -1,53 +1,119 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
 import { useAgeGate } from '../age-gate/context'
-import { apiGet, type Page } from '../api/client'
+import { useCocktails } from '../api/catalog'
+import { apiGet } from '../api/client'
+import type { CocktailDetail } from '../api/types'
+import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
+import { CocktailGrid } from '../components/CocktailCard'
+import { Loading, LoadError } from '../components/QueryState'
 import { SearchBox } from '../components/SearchBox'
-import { useLanguage } from '../i18n/useLanguage'
+import { localePath, useLanguage } from '../i18n/useLanguage'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
+
+const COLLECTION_SIZE = 8
 
 export function HomePage() {
   const { t } = useTranslation()
   const language = useLanguage()
-  const { status, includeAlcoholic, requestConfirmation } = useAgeGate()
+  const navigate = useNavigate()
+  const { includeAlcoholic } = useAgeGate()
   useDocumentTitle()
 
-  // Без подтверждения возраста API не отдаёт алкогольное — счётчик это отражает.
-  const count = useQuery({
-    queryKey: ['cocktails', 'count', { language, includeAlcoholic }],
-    queryFn: ({ signal }) =>
-      apiGet<Page<unknown>>('/cocktails', {
-        params: { page_size: 1, include_alcoholic: includeAlcoholic },
+  // Счётчик берём из первой подборки: total не зависит от размера страницы.
+  const popular = useCocktails({ sort: 'popular', page_size: COLLECTION_SIZE })
+  const nonAlcoholic = useCocktails({
+    alcoholic: false,
+    sort: 'popular',
+    page_size: COLLECTION_SIZE,
+  })
+
+  const random = useMutation({
+    mutationFn: () =>
+      apiGet<CocktailDetail>('/cocktails/random', {
+        params: { include_alcoholic: includeAlcoholic },
         language,
-        signal,
       }),
-    select: (page) => page.total,
+    onSuccess: (cocktail) => void navigate(localePath(language, `/cocktails/${cocktail.slug}`)),
   })
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6 py-8 sm:py-16">
-      <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-        {t('home.title')}
-      </h1>
-      <p className="text-lg text-muted">{t('home.lead')}</p>
-      <SearchBox size="large" />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
-        <span data-testid="cocktail-count" aria-live="polite">
-          {count.isPending
-            ? t('home.countLoading')
-            : count.isError
-              ? t('home.countError')
-              : t('home.count', { count: count.data })}
-        </span>
-        {status !== 'confirmed' && (
-          <>
-            <span>{t('home.alcoholHidden')}</span>
-            <button type="button" onClick={requestConfirmation} className="link">
-              {t('home.showAlcohol')}
-            </button>
-          </>
+    <div className="flex flex-col gap-14">
+      <section className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6 sm:py-12">
+        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+          {t('home.title')}
+        </h1>
+        <p className="text-lg text-muted">{t('home.lead')}</p>
+        <SearchBox size="large" />
+        <div className="flex flex-col gap-1">
+          <p className="text-muted" data-testid="cocktail-count" aria-live="polite">
+            {popular.isPending
+              ? t('home.countLoading')
+              : popular.isError
+                ? t('home.countError')
+                : t('home.count', { count: popular.data.total })}
+          </p>
+          <AlcoholHiddenNotice />
+        </div>
+      </section>
+
+      <Collection
+        title={t('home.popular')}
+        query={popular}
+        more={localePath(language, '/cocktails')}
+      />
+      <Collection
+        title={t('home.nonAlcoholic')}
+        query={nonAlcoholic}
+        more={`${localePath(language, '/cocktails')}?alcoholic=0`}
+      />
+
+      <section className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-surface px-6 py-10 text-center">
+        <h2 className="text-2xl font-semibold">{t('home.random')}</h2>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={random.isPending}
+          onClick={() => random.mutate()}
+        >
+          {t('home.randomButton')}
+        </button>
+        {random.isError && (
+          <p role="alert" className="text-sm text-muted">
+            {t('common.loadError')}
+          </p>
         )}
-      </div>
+      </section>
     </div>
+  )
+}
+
+function Collection({
+  title,
+  query,
+  more,
+}: {
+  title: string
+  query: ReturnType<typeof useCocktails>
+  more: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <section aria-label={title}>
+      <div className="mb-4 flex items-baseline justify-between gap-4">
+        <h2 className="text-2xl font-semibold">{title}</h2>
+        <Link to={more} className="link">
+          {t('home.showAll')}
+        </Link>
+      </div>
+      {query.isPending ? (
+        <Loading />
+      ) : query.isError ? (
+        <LoadError onRetry={() => void query.refetch()} />
+      ) : (
+        <CocktailGrid cocktails={query.data.items} />
+      )}
+    </section>
   )
 }

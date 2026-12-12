@@ -493,3 +493,68 @@ def test_unexpected_errors_are_json(api: TestClient, monkeypatch: pytest.MonkeyP
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal Server Error"}
     assert "secret" not in response.text
+
+
+# --- Этап 5: фолбэк по полям, лимит в карточке ингредиента, q и ранжирование ------
+
+
+def test_fallback_per_field(api: TestClient, db: Session) -> None:
+    """Русский перевод есть, но без шагов и описания — они берутся из английского."""
+    cocktail = Cocktail(slug="half-translated")
+    cocktail.translations["en"] = CocktailTranslation(
+        locale="en", name="Half", description="English story.", instructions=["Stir.", "Serve."]
+    )
+    cocktail.translations["ru"] = CocktailTranslation(locale="ru", name="Половинка")
+    db.add(cocktail)
+    db.flush()
+    body = get(api, "/cocktails/half-translated", lang="ru")
+    assert (body["name"], body["is_fallback"]) == ("Половинка", False)
+    assert body["instructions"] == ["Stir.", "Serve."]
+    assert body["description"] == "English story."
+    assert body["content_is_fallback"] is True
+
+    english = get(api, "/cocktails/half-translated", lang="en")
+    assert english["content_is_fallback"] is False
+    seeded = get(api, "/cocktails/virgin-mojito", lang="ru")
+    assert seeded["content_is_fallback"] is False
+
+
+def test_ingredient_detail_limits_cocktails(api: TestClient, db: Session) -> None:
+    mint = db.scalar(select(Ingredient).where(Ingredient.slug == "mint"))
+    for number in range(14):
+        make_cocktail(db, f"minty-{number}", [mint])
+    body = get(api, "/ingredients/mint")
+    assert len(body["cocktails"]) == 12
+    assert body["cocktail_count"] == get(api, "/cocktails", ingredient="mint")["total"]
+    assert body["cocktail_count"] > 12
+
+
+def test_catalog_text_filter_and_relevance(api: TestClient) -> None:
+    body = get(api, "/cocktails", q="мохито", lang="ru", include_alcoholic=True, sort="relevance")
+    assert [c["slug"] for c in body["items"]][:2] == ["mojito", "virgin-mojito"]
+    assert body["total"] == 2
+    # Без подтверждения 18+ алкогольный мохито не виден и через q.
+    assert [c["slug"] for c in get(api, "/cocktails", q="mojito")["items"]] == ["virgin-mojito"]
+    assert get(api, "/cocktails", q="margarta", include_alcoholic=True)["total"] >= 1  # опечатка
+
+
+@pytest.mark.parametrize("q", ["a", "  ", "a\x00b"])
+def test_catalog_text_filter_validation(api: TestClient, q: str) -> None:
+    assert api.get("/api/v1/cocktails", params={"q": q}).status_code == 422
+
+
+def test_search_word_start_ranks_above_middle(api: TestClient, db: Session) -> None:
+    for slug, name in [
+        ("gin-and-tonic", "Gin and Tonic"),
+        ("tonicity", "Tonicity"),
+        ("atonic", "Atonic"),
+    ]:
+        cocktail = Cocktail(slug=slug)
+        cocktail.translations["en"] = CocktailTranslation(locale="en", name=name)
+        db.add(cocktail)
+    db.flush()
+    cocktails, _ = search(api, "tonic", include_alcoholic=True)
+    # начало названия > начало слова > подстрока
+    assert (
+        cocktails.index("tonicity") < cocktails.index("gin-and-tonic") < cocktails.index("atonic")
+    )

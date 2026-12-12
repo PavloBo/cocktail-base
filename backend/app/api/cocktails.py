@@ -1,15 +1,17 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from app.api.deps import (
+    SEARCH_MIN_LENGTH,
     DbSession,
     IncludeAlcoholic,
     Locale,
     PageParams,
     SlugPath,
     SlugValue,
+    clean_search_query,
     slug_list,
 )
 from app.api.errors import AGE_GATE_RESPONSE
@@ -44,6 +46,15 @@ def cocktail_filters(
     ingredient: Annotated[
         list[SlugValue] | None, slug_list("Slug ингредиента; несколько — все сразу")
     ] = None,
+    q: Annotated[
+        str | None,
+        Query(
+            min_length=SEARCH_MIN_LENGTH,
+            max_length=100,
+            description="Часть названия на любом языке; с sort=relevance — по совпадению",
+        ),
+        AfterValidator(lambda value: clean_search_query(value) if value is not None else None),
+    ] = None,
 ) -> CocktailFilters:
     return CocktailFilters(
         include_alcoholic=include_alcoholic,
@@ -55,6 +66,7 @@ def cocktail_filters(
         methods=tuple(method or ()),
         difficulties=tuple(difficulty or ()),
         ingredients=tuple(ingredient or ()),
+        query=q,
     )
 
 

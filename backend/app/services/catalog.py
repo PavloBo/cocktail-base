@@ -27,7 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.constants import DEFAULT_LOCALE, GLASSES, METHODS
-from app.core.i18n import pick_text, pick_translation
+from app.core.i18n import pick_field, pick_text, pick_translation
 from app.core.reference_names import GLASS_NAMES, METHOD_NAMES
 from app.models import (
     Cocktail,
@@ -58,7 +58,9 @@ from app.schemas.catalog import (
     TagOut,
 )
 
-CocktailSort = Literal["popular", "name", "newest"]
+# relevance — по совпадению с q (без q — как popular).
+CocktailSort = Literal["popular", "name", "newest", "relevance"]
+INGREDIENT_COCKTAILS_LIMIT = 12
 
 
 class NotFound(Exception):
@@ -181,6 +183,17 @@ class CocktailFilters:
     methods: Sequence[str] = field(default_factory=tuple)
     difficulties: Sequence[int] = field(default_factory=tuple)
     ingredients: Sequence[str] = field(default_factory=tuple)
+    query: str | None = None
+
+
+def query_scores(query: str) -> Select:
+    """(cocktail_id, score) коктейлей, у которых название на любом языке совпало с q."""
+    condition, score = name_match_score(CocktailTranslation.name, query)
+    return (
+        select(CocktailTranslation.cocktail_id, func.max(score).label("score"))
+        .where(condition)
+        .group_by(CocktailTranslation.cocktail_id)
+    )
 
 
 def filtered_cocktails(filters: CocktailFilters) -> Select[tuple[Cocktail]]:
@@ -209,6 +222,12 @@ def filtered_cocktails(filters: CocktailFilters) -> Select[tuple[Cocktail]]:
                 .where(Tag.slug.in_(tags))
                 .group_by(cocktail_tags.c.cocktail_id)
                 .having(func.count(distinct(Tag.slug)) == len(tags))
+            )
+        )
+    if filters.query:
+        stmt = stmt.where(
+            Cocktail.id.in_(
+                query_scores(filters.query).with_only_columns(CocktailTranslation.cocktail_id)
             )
         )
     ingredients = list(dict.fromkeys(filters.ingredients))
@@ -269,6 +288,11 @@ def list_cocktails(
         stmt = stmt.order_by(name, Cocktail.id)
     elif sort == "newest":
         stmt = stmt.order_by(Cocktail.created_at.desc(), Cocktail.id.desc())
+    elif sort == "relevance" and filters.query:
+        scores = query_scores(filters.query).subquery()
+        stmt = stmt.join(scores, scores.c.cocktail_id == Cocktail.id).order_by(
+            scores.c.score.desc(), Cocktail.popularity.desc(), Cocktail.id
+        )
     else:
         stmt = stmt.order_by(Cocktail.popularity.desc(), Cocktail.id)
 
@@ -277,7 +301,8 @@ def list_cocktails(
 
 
 def cocktail_detail(cocktail: Cocktail, locale: str, include_alcoholic: bool) -> CocktailDetail:
-    translation, _ = pick_translation(cocktail.translations, locale)
+    description, description_fallback = pick_field(cocktail.translations, locale, "description")
+    instructions, instructions_fallback = pick_field(cocktail.translations, locale, "instructions")
     lines = []
     for link in cocktail.ingredients:
         # Приватный ингредиент в публичном рецепте — ошибка данных; не раскрываем его.
@@ -295,8 +320,9 @@ def cocktail_detail(cocktail: Cocktail, locale: str, include_alcoholic: bool) ->
         )
     return CocktailDetail(
         **cocktail_summary(cocktail, locale).model_dump(),
-        description=translation.description if translation else None,
-        instructions=list(translation.instructions) if translation else [],
+        description=description,
+        instructions=list(instructions or []),
+        content_is_fallback=description_fallback or instructions_fallback,
         ingredients=lines,
     )
 
@@ -429,22 +455,26 @@ def get_ingredient(
     if ingredient.is_alcoholic and not include_alcoholic:
         raise AgeGateRequired
 
-    cocktails = list(
-        db.scalars(
-            select(Cocktail)
-            .join(CocktailIngredient, CocktailIngredient.cocktail_id == Cocktail.id)
-            .where(
-                CocktailIngredient.ingredient_id == ingredient.id,
-                visible_cocktail(include_alcoholic),
-            )
-            .order_by(Cocktail.popularity.desc(), Cocktail.id)
-            .options(selectinload(Cocktail.translations))
+    with_ingredient = (
+        select(Cocktail)
+        .join(CocktailIngredient, CocktailIngredient.cocktail_id == Cocktail.id)
+        .where(
+            CocktailIngredient.ingredient_id == ingredient.id,
+            visible_cocktail(include_alcoholic),
         )
     )
-    translation, _ = pick_translation(ingredient.translations, locale)
+    total = db.scalar(select(func.count()).select_from(with_ingredient.subquery())) or 0
+    # Карточка показывает только самые популярные; полный список — каталог с фильтром.
+    cocktails = db.scalars(
+        with_ingredient.order_by(Cocktail.popularity.desc(), Cocktail.id)
+        .limit(INGREDIENT_COCKTAILS_LIMIT)
+        .options(selectinload(Cocktail.translations))
+    )
+    description, description_fallback = pick_field(ingredient.translations, locale, "description")
     return IngredientDetail(
-        **ingredient_summary(ingredient, len(cocktails), locale).model_dump(),
-        description=translation.description if translation else None,
+        **ingredient_summary(ingredient, total, locale).model_dump(),
+        description=description,
+        content_is_fallback=description_fallback,
         substitutes=substitutes_out(ingredient, locale, include_alcoholic),
         cocktails=[cocktail_brief(c, locale) for c in cocktails],
     )
@@ -537,7 +567,8 @@ def name_match_score(name_column: ColumnElement[str], query: str) -> tuple:
     """(условие совпадения, оценка) для нечёткого поиска по названию на любом языке.
 
     Совпадение — подстрока или похожесть по триграммам (опечатки: «margarta» → Margarita).
-    Оценка: начало названия > подстрока > похожесть.
+    Оценка уровнями: начало названия (3) > начало слова (2) > подстрока (1.5) >
+    похожесть (0–1). «tonic» в «Gin and Tonic» ниже, чем в «Tonic Water».
     """
     normalized = search_normalize(name_column)
     needle = normalize_query(query)
@@ -548,14 +579,17 @@ def name_match_score(name_column: ColumnElement[str], query: str) -> tuple:
         normalized.op("%")(q),
         q.op("<%")(normalized),
     )
-    score = func.greatest(
-        func.similarity(normalized, q),
-        func.word_similarity(q, normalized),
-        case(
-            (normalized.like(f"{pattern}%", escape="\\"), 1.0),
-            (normalized.like(f"%{pattern}%", escape="\\"), 0.9),
-            else_=0.0,
+    score = case(
+        (normalized.like(f"{pattern}%", escape="\\"), 3.0),
+        (
+            or_(
+                normalized.like(f"% {pattern}%", escape="\\"),
+                normalized.like(f"%-{pattern}%", escape="\\"),
+            ),
+            2.0,
         ),
+        (normalized.like(f"%{pattern}%", escape="\\"), 1.5),
+        else_=func.greatest(func.similarity(normalized, q), func.word_similarity(q, normalized)),
     )
     return condition, score
 
