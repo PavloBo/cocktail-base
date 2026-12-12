@@ -7,9 +7,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-drink}
       POSTGRES_DB: ${POSTGRES_DB:-drink}
     ports:
-      - "5432:5432"
+      # Только localhost: база не должна быть доступна из локальной сети
+      - "127.0.0.1:5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+      # Создаёт тестовую базу drink_test при первой инициализации тома
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-drink} -d ${POSTGRES_DB:-drink}"]
       interval: 5s
@@ -20,8 +23,8 @@ services:
     image: mailhog/mailhog:v1.0.1
     restart: unless-stopped
     ports:
-      - "1025:1025" # SMTP
-      - "8025:8025" # веб-интерфейс
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # веб-интерфейс
 
 volumes:
   db-data:
