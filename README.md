@@ -27,8 +27,12 @@ cd backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pip install -e . --no-deps
+.venv\Scripts\alembic upgrade head
+.venv\Scripts\python -m app.seed
 .venv\Scripts\uvicorn app.main:create_app --factory --reload
 ```
+
+`alembic upgrade head` создаёт схему БД, `python -m app.seed` загружает стартовые данные (10 коктейлей, 30 ингредиентов на RU/UK/EN). Сид можно запускать повторно: он обновляет записи, а не дублирует их.
 
 API: http://localhost:8000/api/v1/health · документация: http://localhost:8000/docs
 
@@ -42,9 +46,19 @@ Postgres и MailHog слушают только `127.0.0.1` и из локаль
 cd backend; .venv\Scripts\pip-compile --strip-extras --no-emit-index-url -o requirements.txt pyproject.toml; .venv\Scripts\pip-compile --strip-extras --no-emit-index-url --extra dev -o requirements-dev.txt pyproject.toml; .venv\Scripts\pip-sync requirements-dev.txt; .venv\Scripts\python -m pip install -e . --no-deps
 ```
 
+### Миграции
+
+После изменения моделей в `backend/app/models/`:
+
+```powershell
+cd backend; .venv\Scripts\alembic revision --autogenerate -m "describe change"; .venv\Scripts\alembic upgrade head
+```
+
+Сгенерированную миграцию нужно просмотреть перед коммитом. `alembic check` показывает, расходятся ли модели с миграциями. Тесты проверяют то же самое и прогоняют все миграции вниз и вверх.
+
 ### Тестовая база
 
-Тесты не читают `.env` и используют отдельную базу `drink_test` (адрес можно переопределить переменной `TEST_DATABASE_URL`). Она создаётся автоматически при первом запуске нового тома Postgres. Если том был создан раньше, создайте её один раз вручную:
+Тесты не читают `.env` и используют отдельную базу `drink_test`: перед запуском они пересобирают её схему миграциями, а каждый тест работает в транзакции с откатом. Нужен запущенный Postgres (`docker compose up -d`). Адрес базы можно переопределить переменной `TEST_DATABASE_URL`. База создаётся автоматически при первом запуске нового тома Postgres. Если том был создан раньше, создайте её один раз вручную:
 
 ```powershell
 docker compose exec db createdb -U drink drink_test
