@@ -4,7 +4,19 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Drink — база коктейлей</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>Drink — База коктейлей</title>
+    <script>
+      // Тема и язык до отрисовки, чтобы страница не мигала. Логика — в src/theme/theme.ts.
+      ;(function () {
+        try {
+          var theme = localStorage.getItem('drink.theme')
+          if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
+        } catch (e) {}
+        var lang = location.pathname.split('/')[1]
+        if (lang === 'ru' || lang === 'uk' || lang === 'en') document.documentElement.lang = lang
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

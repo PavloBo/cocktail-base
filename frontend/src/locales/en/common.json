@@ -1,0 +1,79 @@
+{
+  "site": {
+    "name": "Drink",
+    "tagline": "Cocktail database"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "skipToContent": "Skip to content",
+    "cocktails": "Cocktails",
+    "ingredients": "Ingredients",
+    "bar": "My bar"
+  },
+  "search": {
+    "label": "Search cocktails",
+    "placeholder": "Find a cocktail…",
+    "submit": "Search"
+  },
+  "language": {
+    "label": "Language"
+  },
+  "theme": {
+    "label": "Theme: {{name}}. Click to change",
+    "auto": "system",
+    "light": "light",
+    "dark": "dark"
+  },
+  "footer": {
+    "disclaimer": "Excessive alcohol consumption is harmful to your health. Alcoholic recipes are for adults 18+ only.",
+    "dataSource": "Recipes and photos:",
+    "about": "About and privacy"
+  },
+  "ageGate": {
+    "title": "Are you 18 or older?",
+    "text": "This site has recipes for alcoholic cocktails. They are available to adults only.",
+    "confirm": "Yes, I am 18+",
+    "decline": "No",
+    "close": "Close",
+    "hiddenTitle": "Alcoholic content is hidden",
+    "hiddenText": "This section contains alcohol. Confirm that you are 18 or older to see it.",
+    "confirmAge": "Confirm age"
+  },
+  "home": {
+    "title": "Cocktails from what you have at home",
+    "lead": "Alcoholic and alcohol-free cocktail recipes, ideas based on what's in your bar, ingredient substitutes and recipes scaled to any number of servings.",
+    "count_one": "{{count}} cocktail in the database",
+    "count_other": "{{count}} cocktails in the database",
+    "countLoading": "Counting cocktails…",
+    "countError": "Could not reach the server.",
+    "alcoholHidden": "Only alcohol-free cocktails are shown now.",
+    "showAlcohol": "Show alcoholic"
+  },
+  "comingSoon": {
+    "title": "Coming soon",
+    "text": "This page will appear in a future version."
+  },
+  "about": {
+    "title": "About",
+    "projectTitle": "The project",
+    "projectText": "Drink is a non-commercial cocktail recipe database in English, Ukrainian and Russian. Find a cocktail by name or ingredients, build your own bar and see what you can make from it.",
+    "responsibleTitle": "Drink responsibly",
+    "responsibleText": "Alcoholic recipes are shown only after you confirm that you are 18 or older. Alcohol-free cocktails are available to everyone. Drink in moderation and never drink and drive.",
+    "sourceTitle": "Data source",
+    "sourceText": "Recipes, ingredient descriptions and photos come from the open database",
+    "sourceNote": "Photos are loaded from TheCocktailDB servers.",
+    "privacyTitle": "Privacy",
+    "privacyText": "The site uses no advertising or analytics cookies and no third-party trackers. Your settings (language, theme, age confirmation) are stored only in your browser.",
+    "privacyStats": "Visit statistics, once added, will be anonymous: page views, search queries and the filters used, with no cookies and no stored IP addresses. A visitor will be identified by an anonymous ID that changes every day. If your browser sends Do Not Track or Global Privacy Control, no statistics will be collected."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "text": "The link may be outdated, or there is a typo in the address.",
+    "home": "Go home"
+  },
+  "error": {
+    "title": "Something went wrong",
+    "text": "Try reloading the page.",
+    "reload": "Reload"
+  }
+}
