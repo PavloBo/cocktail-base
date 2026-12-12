@@ -1,17 +1,21 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import AfterValidator
 
 from app.api.deps import (
+    SEARCH_MIN_LENGTH,
     DbSession,
     IncludeAlcoholic,
     Locale,
     PageParams,
     SlugPath,
     SlugValue,
+    clean_search_query,
     slug_list,
 )
 from app.api.errors import AGE_GATE_RESPONSE
+from app.core.constants import MAX_BAR_SIZE
 from app.schemas.catalog import CategoryOut, IngredientDetail, IngredientSummary, Page
 from app.services import catalog
 
@@ -26,7 +30,21 @@ def list_ingredients(
     include_alcoholic: IncludeAlcoholic = False,
     alcoholic: Annotated[bool | None, Query()] = None,
     category: Annotated[list[SlugValue] | None, slug_list("Slug категории")] = None,
-    slug: Annotated[list[SlugValue] | None, slug_list("Только эти ингредиенты (по slug)")] = None,
+    slug: Annotated[
+        list[SlugValue] | None,
+        Query(
+            max_length=MAX_BAR_SIZE,
+            description=f"Только эти ингредиенты (до {MAX_BAR_SIZE}, например весь бар)",
+        ),
+    ] = None,
+    basic: Annotated[
+        bool | None, Query(description="true — только базовые (лёд, вода…), false — без них")
+    ] = None,
+    q: Annotated[
+        str | None,
+        Query(min_length=SEARCH_MIN_LENGTH, max_length=100, description="Часть названия"),
+        AfterValidator(lambda value: clean_search_query(value) if value is not None else None),
+    ] = None,
 ) -> Page[IngredientSummary]:
     """Ингредиенты по алфавиту на языке запроса, с числом коктейлей."""
     items, total = catalog.list_ingredients(
@@ -35,6 +53,8 @@ def list_ingredients(
         alcoholic=alcoholic,
         categories=tuple(category or ()),
         slugs=tuple(slug or ()),
+        basic=basic,
+        query=q,
         locale=locale,
         offset=pagination.offset,
         limit=pagination.page_size,

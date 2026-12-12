@@ -411,6 +411,12 @@ def ingredient_options() -> tuple:
     )
 
 
+def ingredient_matches(query: str, *, fuzzy: bool) -> Select:
+    """id ингредиентов, у которых название на любом языке совпало с q."""
+    condition, _ = name_match_score(IngredientTranslation.name, query, fuzzy=fuzzy)
+    return select(IngredientTranslation.ingredient_id).where(condition)
+
+
 def list_ingredients(
     db: Session,
     *,
@@ -421,10 +427,21 @@ def list_ingredients(
     offset: int,
     limit: int,
     slugs: Sequence[str] = (),
+    basic: bool | None = None,
+    query: str | None = None,
 ) -> tuple[list[IngredientSummary], int]:
     stmt = select(Ingredient).where(visible_ingredient(include_alcoholic))
     if slugs:
         stmt = stmt.where(Ingredient.slug.in_(slugs))
+    if basic is not None:
+        stmt = stmt.where(Ingredient.is_basic.is_(basic))
+    if query:
+        # Как в каталоге коктейлей: сначала точное (подстрока), триграммы — если точных нет.
+        exact = stmt.where(Ingredient.id.in_(ingredient_matches(query, fuzzy=False)))
+        if db.scalar(select(exact.exists())):
+            stmt = exact
+        else:
+            stmt = stmt.where(Ingredient.id.in_(ingredient_matches(query, fuzzy=True)))
     if alcoholic is not None:
         stmt = stmt.where(Ingredient.is_alcoholic.is_(alcoholic))
     if categories:

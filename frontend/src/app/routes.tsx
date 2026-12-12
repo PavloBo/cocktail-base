@@ -2,7 +2,6 @@ import type { RouteObject } from 'react-router'
 import { Layout } from '../components/Layout'
 import { LanguageRedirect } from '../components/LanguageRedirect'
 import { AboutPage } from '../pages/AboutPage'
-import { ComingSoonPage } from '../pages/ComingSoonPage'
 import { ErrorPage } from '../pages/ErrorPage'
 import { HomePage } from '../pages/HomePage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -17,6 +16,7 @@ const cocktailPage = async () => ({
 const ingredientsPage = async () => ({
   Component: (await import('../pages/IngredientsPage')).IngredientsPage,
 })
+const barPage = async () => ({ Component: (await import('../bar/BarPage')).BarPage })
 const ingredientPage = async () => ({
   Component: (await import('../pages/IngredientPage')).IngredientPage,
 })
@@ -33,7 +33,7 @@ export const routes: RouteObject[] = [
       { path: 'cocktails/:slug', lazy: cocktailPage },
       { path: 'ingredients', lazy: ingredientsPage },
       { path: 'ingredients/:slug', lazy: ingredientPage },
-      { path: 'bar', element: <ComingSoonPage titleKey="nav.bar" /> },
+      { path: 'bar', lazy: barPage },
       { path: 'about', element: <AboutPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

@@ -7,6 +7,7 @@ from fastapi import Depends, Header, Path, Query, Response
 from pydantic import AfterValidator, StringConstraints
 from sqlalchemy.orm import Session
 
+from app.core.constants import SLUG_PATTERN
 from app.core.i18n import resolve_locale
 from app.db.session import get_db
 
@@ -62,9 +63,6 @@ def get_pagination(
 PageParams = Annotated[Pagination, Depends(get_pagination)]
 
 
-# Slug — строчные латинские буквы, цифры и дефисы. Строгий формат заодно отсекает
-# NUL-байты и прочий мусор, на котором драйвер БД падал бы с 500.
-SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 SlugValue = Annotated[str, StringConstraints(pattern=SLUG_PATTERN, max_length=100)]
 SlugPath = Annotated[str, Path(pattern=SLUG_PATTERN, max_length=100)]
 

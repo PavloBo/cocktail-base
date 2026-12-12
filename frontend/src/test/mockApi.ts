@@ -104,7 +104,7 @@ function json(body: unknown, status = 200) {
 }
 
 export function mockCatalogApi({ total = 444, nonAlcoholic = 44 }: Options = {}) {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const path = url.pathname.replace('/api/v1', '')
     const include = url.searchParams.get('include_alcoholic') === 'true'
@@ -143,6 +143,33 @@ export function mockCatalogApi({ total = 444, nonAlcoholic = 44 }: Options = {})
       const all = [LIME_DETAIL, ...(include ? [{ ...LIME_DETAIL, ...rum }] : [])]
       const items = wanted.length ? all.filter((i) => wanted.includes(i.slug)) : all
       return json({ items: page > 1 ? [] : items, total: items.length, page, page_size: 48 })
+    }
+    if (path === '/match' && init?.method === 'POST') {
+      // Бар с лаймом — «Безалкогольный мохито» готов; с белым ромом (и 18+) —
+      // «Мохито», не хватает мяты.
+      const body = JSON.parse(String(init.body)) as { ingredients: string[]; missing?: number }
+      const results = [
+        ...(body.ingredients.includes('lime')
+          ? [{ cocktail: VIRGIN, missing: [], substitutions: [], matched: 2, required: 2 }]
+          : []),
+        ...(include && body.ingredients.includes('white-rum')
+          ? [
+              {
+                cocktail: MOJITO,
+                missing: [MOJITO.ingredients[3].ingredient],
+                substitutions: [],
+                matched: 2,
+                required: 3,
+              },
+            ]
+          : []),
+      ]
+      const counts = [0, 1, 2].map((n) => results.filter((r) => r.missing.length === n).length)
+      const items =
+        body.missing === undefined
+          ? results
+          : results.filter((r) => r.missing.length === body.missing)
+      return json({ items, total: items.length, page: 1, page_size: 12, counts })
     }
     if (path === '/search') {
       const q = (url.searchParams.get('q') ?? '').toLowerCase()

@@ -4,9 +4,11 @@ name — на запрошенном языке; is_fallback=True, если пе
 (английский, а если нет и его — любой имеющийся).
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+
+from app.core.constants import MAX_BAR_SIZE, SLUG_PATTERN
 
 
 class Named(BaseModel):
@@ -106,3 +108,32 @@ class SearchResult(BaseModel):
 class AgeGateError(BaseModel):
     detail: str
     age_gate: Literal[True] = True
+
+
+class UsedSubstitution(BaseModel):
+    ingredient: IngredientRef = Field(description="Ингредиент рецепта, которого нет в баре")
+    substitute: IngredientRef = Field(description="Замена из бара")
+
+
+class MatchResult(BaseModel):
+    cocktail: CocktailSummary
+    missing: list[IngredientRef] = Field(description="Чего не хватает (без опциональных)")
+    substitutions: list[UsedSubstitution]
+    matched: int = Field(description="Сколько обязательных ингредиентов есть (с заменами)")
+    required: int = Field(description="Сколько всего обязательных (без базовых и опциональных)")
+
+
+class MatchPage(Page[MatchResult]):
+    counts: list[int] = Field(
+        description="Сколько коктейлей без 0, 1, 2… ингредиентов (индекс — число недостающих)"
+    )
+
+
+class MatchRequest(BaseModel):
+    ingredients: list[Annotated[str, StringConstraints(pattern=SLUG_PATTERN, max_length=100)]] = (
+        Field(max_length=MAX_BAR_SIZE, description=f"Slug ингредиентов бара (до {MAX_BAR_SIZE})")
+    )
+    max_missing: int = Field(default=2, ge=0, le=2, description="Сколько может не хватать")
+    missing: int | None = Field(
+        default=None, ge=0, le=2, description="Только группу с ровно таким числом недостающих"
+    )

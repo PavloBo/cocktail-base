@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { useCocktail } from '../api/catalog'
 import type { CocktailDetail, RecipeLine } from '../api/types'
+import { useBar } from '../bar/barStore'
 import { FallbackMark } from '../components/Badges'
 import { DetailState } from '../components/DetailState'
 import { Picture } from '../components/Picture'
@@ -219,6 +220,14 @@ function IngredientLine({
 }) {
   const { t, i18n } = useTranslation()
   const language = useLanguage()
+  const bar = useBar()
+  const inBar = bar.has(line.ingredient.slug)
+  // Как в подборе: годится замена из бара или базовая (сахарный сироп → сахар).
+  // Сам базовый ингредиент не отмечаем — он «есть» всегда; без бара отметок нет вовсе.
+  const substituteInBar =
+    inBar || line.ingredient.is_basic || bar.slugs.length === 0
+      ? undefined
+      : line.substitutes.find((substitute) => bar.has(substitute.slug) || substitute.is_basic)
   const amount = displayAmount(line.amount, line.unit, servings, system, i18n.language)
   // Ключ единицы вычисляется во время выполнения — типизированный t тут не поможет.
   const unitLabel = amount.unit
@@ -246,6 +255,19 @@ function IngredientLine({
           <FallbackMark show={line.ingredient.is_fallback} />
           {line.is_optional && (
             <span className="ml-2 text-sm text-muted">({t('cocktail.optional')})</span>
+          )}
+          {inBar && (
+            <span className="ml-2 inline-flex items-center gap-1 text-sm text-success">
+              <svg viewBox="0 0 20 20" className="size-3.5" aria-hidden="true">
+                <path d="M4 10.5l4 4 8-9" stroke="currentColor" strokeWidth="2.2" fill="none" />
+              </svg>
+              {t('cocktail.inBar')}
+            </span>
+          )}
+          {substituteInBar && (
+            <span className="ml-2 text-sm text-muted">
+              ↺ {t('cocktail.substituteInBar', { name: substituteInBar.name })}
+            </span>
           )}
         </span>
         <span

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { useIngredient } from '../api/catalog'
 import type { IngredientDetail } from '../api/types'
+import { useBar } from '../bar/barStore'
 import { AlcoholBadge, FallbackMark } from '../components/Badges'
 import { CocktailGrid } from '../components/CocktailCard'
 import { DetailState } from '../components/DetailState'
@@ -74,8 +75,10 @@ function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
                 </div>
               )}
             </dl>
-            {ingredient.is_basic && (
+            {ingredient.is_basic ? (
               <p className="mt-3 text-sm text-muted">{t('ingredient.basic')}</p>
+            ) : (
+              <BarToggle slug={ingredient.slug} />
             )}
           </header>
           {ingredient.content_is_fallback && (
@@ -129,5 +132,37 @@ function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
         </div>
       </section>
     </article>
+  )
+}
+
+function BarToggle({ slug }: { slug: string }) {
+  const { t } = useTranslation()
+  const bar = useBar()
+  const inBar = bar.has(slug)
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      {inBar ? (
+        <>
+          <span className="inline-flex items-center gap-1.5 font-medium text-success">
+            <svg viewBox="0 0 20 20" className="size-4" aria-hidden="true">
+              <path d="M4 10.5l4 4 8-9" stroke="currentColor" strokeWidth="2.2" fill="none" />
+            </svg>
+            {t('ingredient.inBar')}
+          </span>
+          <button type="button" className="link text-sm" onClick={() => bar.remove(slug)}>
+            {t('ingredient.removeFromBar')}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={bar.isFull}
+          onClick={() => bar.add(slug)}
+        >
+          {t('ingredient.addToBar')}
+        </button>
+      )}
+    </div>
   )
 }

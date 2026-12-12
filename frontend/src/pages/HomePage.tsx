@@ -2,9 +2,10 @@ import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { useAgeGate } from '../age-gate/context'
-import { useCocktails } from '../api/catalog'
+import { useCocktails, useMatch } from '../api/catalog'
 import { apiGet } from '../api/client'
 import type { CocktailDetail } from '../api/types'
+import { useBar } from '../bar/barStore'
 import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { CocktailGrid } from '../components/CocktailCard'
 import { Loading, LoadError } from '../components/QueryState'
@@ -61,6 +62,8 @@ export function HomePage() {
           <AlcoholHiddenNotice />
         </div>
       </section>
+
+      <FromMyBar />
 
       <Collection
         title={t('home.popular')}
@@ -125,6 +128,49 @@ function Collection({
         <LoadError onRetry={() => void query.refetch()} />
       ) : (
         <CocktailGrid cocktails={query.data.items} />
+      )}
+    </section>
+  )
+}
+
+/** «Из моего бара»: что можно приготовить целиком. Без бара — приглашение его собрать. */
+function FromMyBar() {
+  const { t } = useTranslation()
+  const language = useLanguage()
+  const bar = useBar()
+  const match = useMatch(bar.slugs, { maxMissing: 0, pageSize: COLLECTION_SIZE })
+  const barLink = localePath(language, '/bar')
+  const title = t('home.fromBar')
+
+  if (bar.slugs.length === 0) {
+    return (
+      <section
+        aria-label={title}
+        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface px-6 py-5"
+      >
+        <p>{t('home.fromBarStart')}</p>
+        <Link to={barLink} className="btn btn-primary">
+          {t('home.fromBarOpen')}
+        </Link>
+      </section>
+    )
+  }
+  return (
+    <section aria-label={title}>
+      <div className="mb-4 flex items-baseline justify-between gap-4">
+        <h2 className="text-2xl font-semibold">{title}</h2>
+        <Link to={barLink} className="link">
+          {t('home.fromBarOpen')}
+        </Link>
+      </div>
+      {match.isPending ? (
+        <Loading />
+      ) : match.isError ? (
+        <LoadError onRetry={() => void match.refetch()} />
+      ) : match.data.items.length === 0 ? (
+        <p className="text-muted">{t('home.fromBarEmpty')}</p>
+      ) : (
+        <CocktailGrid cocktails={match.data.items.map((result) => result.cocktail)} />
       )}
     </section>
   )

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import cocktails, health, ingredients, reference, search
+from app.api import cocktails, health, ingredients, match, reference, search
 from app.api.errors import register_error_handlers
 from app.core.config import Settings, get_settings
 from app.db.session import create_db_engine, create_session_factory
@@ -43,7 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     api = APIRouter(prefix="/api/v1")
-    for router in (health, cocktails, ingredients, reference, search):
+    for router in (health, cocktails, ingredients, reference, search, match):
         api.include_router(router.router)
     app.include_router(api)
     return app
