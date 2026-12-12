@@ -14,6 +14,8 @@ class User(TimestampMixin, Base):
         CheckConstraint(sql_in("locale", LOCALES), name="locale"),
         CheckConstraint(sql_in("theme", THEMES), name="theme"),
         CheckConstraint(sql_in("units", UNITS_PREFERENCE), name="units"),
+        # Код хранит email в нижнем регистре; ограничение не даёт обойти это прямым SQL.
+        CheckConstraint("email = lower(email)", name="email_lowercase"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -45,7 +47,11 @@ class User(TimestampMixin, Base):
 
 class OAuthAccount(CreatedAtMixin, Base):
     __tablename__ = "oauth_accounts"
-    __table_args__ = (UniqueConstraint("provider", "provider_user_id"),)
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_user_id"),
+        # Один аккаунт провайдера на пользователя.
+        UniqueConstraint("user_id", "provider"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -53,3 +59,20 @@ class OAuthAccount(CreatedAtMixin, Base):
     provider_user_id: Mapped[str] = mapped_column(String(255))
 
     user: Mapped[User] = relationship(back_populates="oauth_accounts")
+
+
+class AuthSession(CreatedAtMixin, Base):
+    """Сессия входа: одна на устройство/браузер. Refresh-токен хранится только хешем
+    и меняется при каждом обновлении; предыдущий хеш помнится, чтобы распознать
+    повторное использование украденного токена. Выход и смена пароля удаляют сессии."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    previous_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship()

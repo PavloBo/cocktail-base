@@ -62,6 +62,11 @@ function save(slugs: readonly string[]): void {
   for (const listener of listeners) listener()
 }
 
+/** Текущий бар гостя вне React (перенос в аккаунт при входе). */
+export function readBarSnapshot(): readonly string[] {
+  return snapshot()
+}
+
 /** Для тестов: забыть бар в памяти. */
 export function resetBarMemory(): void {
   memory = undefined

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { useAgeGate } from '../age-gate/context'
+import { SessionSync } from '../auth/SessionSync'
 import { detectLanguage, isLanguage } from '../i18n/languages'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { Footer } from './Footer'
@@ -41,6 +42,7 @@ export function Layout() {
       <a href="#main" className="skip-link">
         {t('nav.skipToContent')}
       </a>
+      <SessionSync />
       <Header />
       <main
         id="main"

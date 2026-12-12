@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink } from 'react-router'
+import { Link, NavLink, useLocation } from 'react-router'
+import { useSession } from '../auth/session'
 import { useBar } from '../bar/barStore'
 import { localePath, useLanguage } from '../i18n/useLanguage'
 import { LanguageSwitcher } from './LanguageSwitcher'
@@ -16,6 +17,9 @@ export function Header() {
   const { t } = useTranslation()
   const language = useLanguage()
   const bar = useBar()
+  const session = useSession()
+  const user = session.data?.user
+  const { pathname } = useLocation()
 
   return (
     <header className="border-b border-border bg-surface/80 backdrop-blur">
@@ -62,6 +66,31 @@ export function Header() {
           </div>
           <LanguageSwitcher />
           <ThemeSwitcher />
+          {/* Пока сессия неизвестна — ничего: не мигаем «Войти» у вошедшего. */}
+          {session.isSuccess &&
+            (user ? (
+              <NavLink
+                to={localePath(language, '/profile')}
+                className={({ isActive }) =>
+                  `max-w-40 truncate text-sm ${isActive ? 'font-medium text-accent' : 'text-muted hover:text-text'}`
+                }
+                title={user.email}
+              >
+                {user.display_name || t('nav.account')}
+              </NavLink>
+            ) : (
+              <Link
+                to={localePath(
+                  language,
+                  pathname.endsWith('/login')
+                    ? '/login'
+                    : `/login?next=${encodeURIComponent(pathname)}`,
+                )}
+                className="btn btn-secondary px-3 py-1 text-sm"
+              >
+                {t('nav.login')}
+              </Link>
+            ))}
         </div>
       </div>
     </header>

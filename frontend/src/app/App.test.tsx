@@ -143,8 +143,9 @@ describe('главная и гейт 18+', () => {
     const fetchMock = mockCatalogApi()
     renderApp('/ru')
     expect(await screen.findByText('В базе 44 коктейля')).toBeInTheDocument()
-    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
-    expect(url.pathname).toBe('/api/v1/cocktails')
+    const url = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input), 'http://localhost'))
+      .find((call) => call.pathname === '/api/v1/cocktails')!
     expect(url.searchParams.get('include_alcoholic')).toBe('false')
     expect(url.searchParams.get('lang')).toBe('ru')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument() // главная сама не спрашивает
