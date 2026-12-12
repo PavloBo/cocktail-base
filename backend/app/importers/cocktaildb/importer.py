@@ -8,18 +8,24 @@
 - только английский перевод (оригинал источника); RU/UK — этап 11;
 - ``is_alcoholic`` коктейля считает триггер БД. Если источник называет коктейль
   алкогольным, а алкогольных ингредиентов не нашлось, ставится переопределение
-  ``is_alcoholic_override = true`` — для гейта 18+ ошибаемся в безопасную сторону.
+  ``is_alcoholic_override = true`` — для гейта 18+ ошибаемся в безопасную сторону;
+- данным источника не доверяем: длины обрезаются по колонкам, недопустимые количества
+  остаются только текстом, картинки — только с www.thecocktaildb.com;
+- коктейль, удалённый в админке, при следующем импорте появится снова (списка
+  исключений пока нет — см. этап 10).
 """
 
 from collections import Counter
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.importers.cocktaildb.mapping import (
     ALCOHOLIC_OVERRIDES,
+    ALWAYS_ALCOHOLIC_CATEGORIES,
     BASIC,
     DEFAULT_ABV_BY_CATEGORY,
     DILUTION,
@@ -41,7 +47,7 @@ from app.importers.cocktaildb.mapping import (
     split_steps,
 )
 from app.importers.cocktaildb.measures import Measure, parse_measure
-from app.importers.cocktaildb.source import Drink, Source, ingredient_image_url
+from app.importers.cocktaildb.source import IMAGE_HOST, Drink, Source, ingredient_image_url
 from app.models import (
     Cocktail,
     CocktailIngredient,
@@ -66,6 +72,52 @@ PLURALS = {
     "cocktail": "cocktails",
 }
 SMALL_UNITS = {"dash", "drop", "splash", "pinch", "tsp", "tbsp"}
+# Объём «маленьких» единиц — только для оценки крепости.
+SMALL_UNIT_ML = {
+    "tsp": Decimal(5),
+    "tbsp": Decimal(15),
+    "splash": Decimal(5),
+    "dash": Decimal(1),
+    "drop": Decimal("0.05"),
+}
+MAX_AMOUNT = Decimal("999999.99")  # Numeric(8, 2)
+
+
+def column_length(model: Any, column: str) -> int:
+    return model.__table__.c[column].type.length
+
+
+def clip(value: str | None, model: Any, column: str) -> str | None:
+    """Обрезает строку по длине колонки: длинное значение не должно ронять импорт."""
+    if value is None:
+        return None
+    return value[: column_length(model, column)]
+
+
+def safe_image_url(url: Any) -> str | None:
+    """Только https-картинки самого TheCocktailDB (пригодится и для CSP img-src)."""
+    if not isinstance(url, str) or not url.startswith(f"https://{IMAGE_HOST}/"):
+        return None
+    return url if len(url) <= column_length(Cocktail, "image_url") else None
+
+
+def clean_measure(measure: Measure) -> Measure:
+    """Количество, которое не влезает в колонку или не больше нуля, — только текстом."""
+    amount, unit = measure.amount, measure.unit
+    if amount is not None and not (0 < amount <= MAX_AMOUNT):
+        amount, unit = None, None
+    text = clip(measure.text, CocktailIngredient, "amount_text")
+    return Measure(amount, unit, text, measure.is_optional)
+
+
+def free_slug(base: str, suffix: str, taken: dict[str, Any], limit: int = 100) -> str:
+    """Первый свободный slug вида base-suffix, base-suffix-2, …"""
+    candidate = f"{base}-{suffix}"[:limit]
+    number = 2
+    while candidate in taken:
+        candidate = f"{base}-{suffix}-{number}"[:limit]
+        number += 1
+    return candidate
 
 
 @dataclass
@@ -166,29 +218,59 @@ class CocktailDBImporter:
         if key in self.ingredients_by_key:
             return self.ingredients_by_key[key]
 
-        info = self.source.ingredient(raw_name.strip())
-        external_id = str(info["idIngredient"]) if info and info.get("idIngredient") else None
-        display_name = " ".join((info or {}).get("strIngredient", raw_name).split())
+        info = self.source.ingredient(key)
+        if info is not None and not isinstance(info, dict):
+            info = None
+        external_id = str(info["idIngredient"])[:64] if info and info.get("idIngredient") else None
+        source_name = (info or {}).get("strIngredient")
+        display_name = " ".join((source_name if isinstance(source_name, str) else raw_name).split())
+        display_name = clip(display_name, IngredientTranslation, "name") or key
 
         ingredient = self.ingredients_by_ext.get(external_id) if external_id else None
         if ingredient is not None:
             self.report.unchanged["ingredient"] += 1
+        elif key in SYNONYMS and SYNONYMS[key] in self.ingredients_by_slug:
+            # Несколько названий источника (Club Soda, Carbonated Water) → одна запись сида.
+            # Первое название привязывает свой ID, остальные просто ссылаются на запись.
+            ingredient = self.ingredients_by_slug[SYNONYMS[key]]
+            if ingredient.external_id is None and external_id:
+                self._link_ingredient(ingredient, external_id, display_name, info)
+            else:
+                self.report.unchanged["ingredient"] += 1
         else:
-            slug = SYNONYMS.get(key) or slugify(display_name)
+            slug = SYNONYMS.get(key) or slugify(display_name)[:100]
             existing = self.ingredients_by_slug.get(slug)
-            if existing is not None and (existing.external_id in (None, external_id)):
+            if existing is not None and existing.external_id is None:
                 ingredient = existing
-                if existing.external_id is None and external_id:
+                if external_id:
                     self._link_ingredient(existing, external_id, display_name, info)
                 else:
                     self.report.unchanged["ingredient"] += 1
+            elif existing is None:
+                ingredient = self._create_ingredient(slug, key, external_id, display_name, info)
+            elif external_id is None:
+                # Источник об ингредиенте не знает, а slug занят: ищем свою запись
+                # среди base-x, base-x-2, … (повторный импорт), иначе создаём новую.
+                ingredient = self._unknown_with_suffix(slug, key, display_name)
             else:
-                if existing is not None:
-                    slug = f"{slug}-{external_id or 'x'}"[:100]
+                slug = free_slug(slug, external_id, self.ingredients_by_slug)
                 ingredient = self._create_ingredient(slug, key, external_id, display_name, info)
 
         self.ingredients_by_key[key] = ingredient
         return ingredient
+
+    def _unknown_with_suffix(self, base: str, key: str, name: str) -> Ingredient:
+        number = 1
+        while True:
+            slug = f"{base}-x" if number == 1 else f"{base}-x-{number}"
+            existing = self.ingredients_by_slug.get(slug)
+            if existing is None:
+                return self._create_ingredient(slug, key, None, name, None)
+            english = existing.translations.get("en")
+            if existing.external_id is None and english and normalize_name(english.name) == key:
+                self.report.unchanged["ingredient"] += 1
+                return existing
+            number += 1
 
     def _link_ingredient(
         self, ingredient: Ingredient, external_id: str, name: str, info: dict | None
@@ -199,8 +281,8 @@ class CocktailDBImporter:
             ingredient.image_url = ingredient_image_url(name)
         english = ingredient.translations.get("en")
         description = (info or {}).get("strDescription")
-        if english is not None and not english.description and description:
-            english.description = description.strip()
+        if english is not None and not english.description and isinstance(description, str):
+            english.description = description.strip() or None
         self.report.linked["ingredient"] += 1
 
     def _create_ingredient(
@@ -212,20 +294,29 @@ class CocktailDBImporter:
         info: dict | None,
     ) -> Ingredient:
         info = info or {}
-        source_type = info.get("strType")
-        is_alcoholic = ingredient_is_alcoholic(key, info.get("strAlcohol"), source_type)
+        source_type = info.get("strType") if isinstance(info.get("strType"), str) else None
+        alcohol = info.get("strAlcohol") if isinstance(info.get("strAlcohol"), str) else None
+        is_alcoholic = ingredient_is_alcoholic(key, alcohol, source_type)
         is_basic = key in BASIC and not is_alcoholic
-        abv = ALCOHOLIC_OVERRIDES.get(key) or parse_abv(info.get("strABV"))
+        category = ingredient_category(key, source_type, is_basic)
+        if category in ALWAYS_ALCOHOLIC_CATEGORIES:
+            is_alcoholic = True  # при сомнении — алкогольный (гейт 18+)
+        abv_raw = info.get("strABV")
+        abv = ALCOHOLIC_OVERRIDES.get(key) or parse_abv(
+            abv_raw if isinstance(abv_raw, str) else None
+        )
         ingredient = Ingredient(
             slug=slug,
             external_id=external_id,
             is_alcoholic=is_alcoholic,
             is_basic=is_basic,
             abv=abv if is_alcoholic else None,
-            image_url=ingredient_image_url(name),
-            category=self.categories[ingredient_category(key, source_type, is_basic)],
+            image_url=clip(ingredient_image_url(name), Ingredient, "image_url"),
+            category=self.categories[category],
         )
-        description = (info.get("strDescription") or "").strip() or None
+        description_raw = info.get("strDescription")
+        description = description_raw.strip() if isinstance(description_raw, str) else ""
+        description = description or None
         ingredient.translations["en"] = IngredientTranslation(
             locale="en", name=name, description=description, is_reviewed=True
         )
@@ -244,10 +335,13 @@ class CocktailDBImporter:
         order: list[int] = []
         for index in range(1, MAX_LINES + 1):
             name = drink.get(f"strIngredient{index}")
-            if not name or not name.strip():
+            if not isinstance(name, str) or not name.strip():
                 continue
             ingredient = self.ingredient(name)
-            measure = parse_measure(drink.get(f"strMeasure{index}"))
+            raw_measure = drink.get(f"strMeasure{index}")
+            measure = clean_measure(
+                parse_measure(raw_measure if isinstance(raw_measure, str) else None)
+            )
             key = id(ingredient)
             if key not in merged:
                 merged[key] = Line(ingredient, measure)
@@ -259,40 +353,53 @@ class CocktailDBImporter:
             if first.unit == measure.unit and first.amount and measure.amount:
                 amount = first.amount + measure.amount
             text = " + ".join(t for t in (first.text, measure.text) if t) or None
-            merged[key].measure = Measure(
-                amount, first.unit, text, first.is_optional and measure.is_optional
+            merged[key].measure = clean_measure(
+                Measure(amount, first.unit, text, first.is_optional and measure.is_optional)
             )
         return [merged[key] for key in order]
 
     def cocktail(self, drink: Drink) -> None:
-        external_id = str(drink["idDrink"])
+        if not isinstance(drink, dict) or not drink.get("idDrink"):
+            self.report.warnings["drinks without id"] += 1
+            return
+        external_id = str(drink["idDrink"])[:64]
         if external_id in self.cocktails_by_ext:
             self.report.unchanged["cocktail"] += 1
             return
-        name = " ".join((drink.get("strDrink") or "").split())
+        raw_name = drink.get("strDrink")
+        name = " ".join(raw_name.split()) if isinstance(raw_name, str) else ""
+        name = clip(name, CocktailTranslation, "name") or ""
         if not name:
             self.report.warnings["drinks without name"] += 1
             return
 
-        slug = slugify(name)
+        slug = slugify(name)[:100]
+        image_url = safe_image_url(drink.get("strDrinkThumb"))
+        if drink.get("strDrinkThumb") and image_url is None:
+            self.report.warnings["image url rejected"] += 1
         existing = self.cocktails_by_slug.get(slug)
         lines = self.lines(drink)  # ингредиенты нужны и при привязке — чтобы были в каталоге
         if existing is not None and existing.external_id is None:
             existing.external_id = external_id
             if not existing.image_url:
-                existing.image_url = drink.get("strDrinkThumb")
+                existing.image_url = image_url
             self.cocktails_by_ext[external_id] = existing
             self.report.linked["cocktail"] += 1
             return
         if existing is not None:
-            slug = f"{slug}-{external_id}"[:100]
+            slug = free_slug(slug, external_id, self.cocktails_by_slug)
 
         instructions = drink.get("strInstructions")
+        if not isinstance(instructions, str):
+            instructions = None
         method = infer_method(instructions)
-        glass, known = map_glass(drink.get("strGlass"))
+        raw_glass = drink.get("strGlass")
+        glass, known = map_glass(raw_glass if isinstance(raw_glass, str) else None)
         if not known:
-            self.report.warnings[f"unknown glass: {drink.get('strGlass')}"] += 1
-        iba = drink.get("strIBA")
+            self.report.warnings[f"unknown glass: {str(raw_glass)[:40]}"] += 1
+        iba = drink.get("strIBA") if isinstance(drink.get("strIBA"), str) else None
+        category = drink.get("strCategory") if isinstance(drink.get("strCategory"), str) else None
+        tags = drink.get("strTags") if isinstance(drink.get("strTags"), str) else None
 
         cocktail = Cocktail(
             slug=slug,
@@ -301,19 +408,19 @@ class CocktailDBImporter:
             method=method,
             difficulty=infer_difficulty(method, len(lines)),
             abv_estimate=estimate_abv(lines, method),
-            image_url=drink.get("strDrinkThumb"),
+            image_url=image_url,
             popularity=IBA_POPULARITY if iba else 0,
-            tags=[
-                self.tags[tag]
-                for tag in drink_tags(drink.get("strCategory"), iba, drink.get("strTags"))
-            ],
+            tags=[self.tags[tag] for tag in drink_tags(category, iba, tags)],
         )
         cocktail.translations["en"] = CocktailTranslation(
             locale="en", name=name, instructions=split_steps(instructions), is_reviewed=True
         )
         has_alcoholic = any(line.ingredient.is_alcoholic for line in lines)
-        if (drink.get("strAlcoholic") or "").strip().lower() == "alcoholic" and not has_alcoholic:
+        source_flag = drink.get("strAlcoholic")
+        source_flag = source_flag.strip().lower() if isinstance(source_flag, str) else ""
+        if source_flag == "alcoholic" and not has_alcoholic:
             cocktail.is_alcoholic_override = True
+            cocktail.abv_estimate = None  # крепость неизвестна, но точно не 0
             self.report.warnings["alcoholic by source only (override)"] += 1
         cocktail.ingredients = [
             CocktailIngredient(
@@ -360,12 +467,17 @@ def estimate_abv(lines: list[Line], method: str) -> Decimal | None:
     alcohol = Decimal(0)
     for line in lines:
         ingredient, measure = line.ingredient, line.measure
+        liquid = ingredient.is_alcoholic or category_of(ingredient) in LIQUID_CATEGORIES
         if measure.unit == "ml" and measure.amount:
             ml = measure.amount
         elif measure.unit == "part" and measure.amount:
             ml = measure.amount * PART_ML
         elif measure.unit == "top":
+            if not liquid:
+                continue  # «Fill with ice» — не жидкость
             ml = TOP_ML
+        elif ingredient.is_alcoholic and measure.unit in SMALL_UNIT_ML and measure.amount:
+            ml = measure.amount * SMALL_UNIT_ML[measure.unit]
         elif ingredient.is_alcoholic and measure.unit not in SMALL_UNITS:
             return None
         elif measure.amount is None and category_of(ingredient) in LIQUID_CATEGORIES:
@@ -379,10 +491,11 @@ def estimate_abv(lines: list[Line], method: str) -> Decimal | None:
             )
         volume += ml
         alcohol += ml * abv / 100
-    if volume == 0:
-        return None
+    if volume == 0 or alcohol == 0:
+        return None  # алкоголь есть, а объём неизвестен — не «0 %»
     result = alcohol / (volume * DILUTION.get(method, Decimal(1))) * 100
-    return min(result, Decimal(100)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    result = min(result, Decimal(100)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return result if result > 0 else Decimal("0.1")
 
 
 def import_cocktaildb(session: Session, source: Source) -> Report:
