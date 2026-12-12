@@ -23,6 +23,7 @@ from app.models import (
     Tag,
     TagTranslation,
 )
+from app.models.visibility import is_public
 from app.seed_data import CATEGORIES, COCKTAILS, INGREDIENTS, SUBSTITUTIONS, TAGS
 
 COUNTED_MODELS = {
@@ -52,8 +53,8 @@ def upsert_translations(
 
 def get_public_by_slug[T](session: Session, model: type[T], slug: str) -> T | None:
     stmt = select(model).where(model.slug == slug)  # type: ignore[attr-defined]
-    if hasattr(model, "owner_id"):
-        stmt = stmt.where(model.owner_id.is_(None))  # type: ignore[attr-defined]
+    if model in (Cocktail, Ingredient):
+        stmt = stmt.where(is_public(model))  # type: ignore[arg-type]
     return session.scalar(stmt)
 
 
