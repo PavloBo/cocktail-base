@@ -1,7 +1,10 @@
 """Загрузка стартовых данных: python -m app.seed
 
-Идемпотентно: записи ищутся по slug и обновляются, повторный запуск не создаёт дублей.
-Затрагивает только публичные записи (owner_id IS NULL).
+Демо-данные для разработки. Идемпотентно: записи ищутся по slug и обновляются,
+повторный запуск не создаёт дублей. Затрагивает только публичные записи (owner_id IS NULL).
+
+Записи, которые принадлежат импорту (есть external_id — например, импорт TheCocktailDB
+привязал к ним свой ID), сид не перезаписывает: только добавляет недостающие переводы.
 """
 
 from collections.abc import Callable, Mapping
@@ -34,6 +37,17 @@ COUNTED_MODELS = {
     "cocktail_ingredients": CocktailIngredient,
     "substitutions": Substitution,
 }
+
+
+def add_missing_translations(
+    translations: dict[str, Any],
+    factory: Callable[..., Any],
+    values_by_locale: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Добавляет переводы только для языков, которых ещё нет; существующие не трогает."""
+    for locale, values in values_by_locale.items():
+        if locale not in translations:
+            translations[locale] = factory(locale=locale, **values)
 
 
 def upsert_translations(
@@ -76,6 +90,11 @@ def seed(session: Session) -> dict[str, int]:
     ingredients: dict[str, Ingredient] = {}
     for item in INGREDIENTS:
         ingredient = get_public_by_slug(session, Ingredient, item.slug)
+        names = {locale: {"name": name, "is_reviewed": True} for locale, name in item.names.items()}
+        if ingredient is not None and ingredient.external_id is not None:
+            add_missing_translations(ingredient.translations, IngredientTranslation, names)
+            ingredients[item.slug] = ingredient
+            continue
         if ingredient is None:
             ingredient = Ingredient(slug=item.slug)
             session.add(ingredient)
@@ -83,11 +102,7 @@ def seed(session: Session) -> dict[str, int]:
         ingredient.is_alcoholic = item.is_alcoholic
         ingredient.abv = item.abv
         ingredient.is_basic = item.is_basic
-        upsert_translations(
-            ingredient.translations,
-            IngredientTranslation,
-            {locale: {"name": name, "is_reviewed": True} for locale, name in item.names.items()},
-        )
+        upsert_translations(ingredient.translations, IngredientTranslation, names)
         ingredients[item.slug] = ingredient
 
     tags: dict[str, Tag] = {}
@@ -106,6 +121,18 @@ def seed(session: Session) -> dict[str, int]:
 
     for item in COCKTAILS:
         cocktail = get_public_by_slug(session, Cocktail, item.slug)
+        texts = {
+            locale: {
+                "name": item.names[locale],
+                "description": item.descriptions[locale],
+                "instructions": item.steps[locale],
+                "is_reviewed": True,
+            }
+            for locale in item.names
+        }
+        if cocktail is not None and cocktail.external_id is not None:
+            add_missing_translations(cocktail.translations, CocktailTranslation, texts)
+            continue
         if cocktail is None:
             cocktail = Cocktail(slug=item.slug)
             session.add(cocktail)
@@ -115,19 +142,7 @@ def seed(session: Session) -> dict[str, int]:
         cocktail.abv_estimate = item.abv_estimate
         cocktail.popularity = item.popularity
         cocktail.tags = [tags[slug] for slug in item.tags]
-        upsert_translations(
-            cocktail.translations,
-            CocktailTranslation,
-            {
-                locale: {
-                    "name": item.names[locale],
-                    "description": item.descriptions[locale],
-                    "instructions": item.steps[locale],
-                    "is_reviewed": True,
-                }
-                for locale in item.names
-            },
-        )
+        upsert_translations(cocktail.translations, CocktailTranslation, texts)
         # Строки рецепта обновляются на месте: удалить и вставить заново с тем же
         # первичным ключом в одном flush нельзя (вставки идут раньше удалений).
         existing = {link.ingredient.slug: link for link in cocktail.ingredients}

@@ -29,10 +29,15 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -e . --no-deps
 .venv\Scripts\alembic upgrade head
 .venv\Scripts\python -m app.seed
+.venv\Scripts\python -m app.importers.cocktaildb
 .venv\Scripts\uvicorn app.main:create_app --factory --reload
 ```
 
 `alembic upgrade head` создаёт схему БД, `python -m app.seed` загружает стартовые данные (10 коктейлей, 30 ингредиентов на RU/UK/EN). Сид можно запускать повторно: он обновляет записи, а не дублирует их.
+
+`python -m app.importers.cocktaildb` загружает ~440 коктейлей и ~270 ингредиентов из TheCocktailDB (английский текст; переводы — позже). Первый запуск ходит в сеть около полутора минут и кеширует ответы в `backend/.cache/cocktaildb/`; дальше можно работать без сети с флагом `--offline`. Повторный запуск ничего не дублирует и не трогает уже загруженные записи. `--dry-run` показывает отчёт и откатывает изменения.
+
+Порядок важен: сначала сид, потом импорт. Тогда импорт узнаёт коктейли и ингредиенты сида (например, «Light rum» = «Белый ром») и не создаёт дублей. Если запустить сид после импорта, он только добавит недостающие переводы.
 
 API: http://localhost:8000/api/v1/health · документация: http://localhost:8000/docs
 
@@ -98,4 +103,4 @@ docker-compose.yml   PostgreSQL 16, MailHog
 
 ## Атрибуция
 
-Стартовая база коктейлей будет импортирована из [TheCocktailDB](https://www.thecocktaildb.com/) (этап 3).
+Рецепты, описания ингредиентов и фотографии импортированы из [TheCocktailDB](https://www.thecocktaildb.com/) (бесплатный API, некоммерческое использование). Фото по-прежнему загружаются с серверов TheCocktailDB по их ссылкам. На сайте атрибуция будет на странице «О сайте» и в футере.
