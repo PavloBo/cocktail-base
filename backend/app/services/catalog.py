@@ -18,7 +18,7 @@ from sqlalchemy import (
     Select,
     and_,
     case,
-    exists,
+    distinct,
     func,
     literal,
     or_,
@@ -198,19 +198,29 @@ def filtered_cocktails(filters: CocktailFilters) -> Select[tuple[Cocktail]]:
     if filters.difficulties:
         stmt = stmt.where(Cocktail.difficulty.in_(filters.difficulties))
     # Теги и ингредиенты — все сразу (AND): «коктейли с ромом И лаймом».
-    for slug in dict.fromkeys(filters.tags):
+    # Одним подзапросом с GROUP BY/HAVING, а не EXISTS на каждый slug: время не растёт
+    # с числом значений (длину списка вдобавок ограничивает API).
+    tags = list(dict.fromkeys(filters.tags))
+    if tags:
         stmt = stmt.where(
-            exists()
-            .where(cocktail_tags.c.cocktail_id == Cocktail.id)
-            .where(cocktail_tags.c.tag_id == Tag.id)
-            .where(Tag.slug == slug)
+            Cocktail.id.in_(
+                select(cocktail_tags.c.cocktail_id)
+                .join(Tag, Tag.id == cocktail_tags.c.tag_id)
+                .where(Tag.slug.in_(tags))
+                .group_by(cocktail_tags.c.cocktail_id)
+                .having(func.count(distinct(Tag.slug)) == len(tags))
+            )
         )
-    for slug in dict.fromkeys(filters.ingredients):
+    ingredients = list(dict.fromkeys(filters.ingredients))
+    if ingredients:
         stmt = stmt.where(
-            exists()
-            .where(CocktailIngredient.cocktail_id == Cocktail.id)
-            .where(CocktailIngredient.ingredient_id == Ingredient.id)
-            .where(Ingredient.slug == slug, is_public(Ingredient))
+            Cocktail.id.in_(
+                select(CocktailIngredient.cocktail_id)
+                .join(Ingredient, Ingredient.id == CocktailIngredient.ingredient_id)
+                .where(Ingredient.slug.in_(ingredients), is_public(Ingredient))
+                .group_by(CocktailIngredient.cocktail_id)
+                .having(func.count(distinct(Ingredient.slug)) == len(ingredients))
+            )
         )
     return stmt
 
