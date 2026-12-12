@@ -27,7 +27,15 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.collections import attribute_keyed_dict
 
-from app.core.constants import DIFFICULTY_RANGE, GLASSES, LOCALES, METHODS, TAG_KINDS, sql_in
+from app.core.constants import (
+    DIFFICULTY_RANGE,
+    GLASSES,
+    LOCALES,
+    METHODS,
+    TAG_KINDS,
+    UNITS,
+    sql_in,
+)
 from app.db.base import Base, TimestampMixin
 
 LOCALE_CHECK = sql_in("locale", LOCALES)
@@ -298,7 +306,10 @@ class CocktailTranslation(Base):
 
 class CocktailIngredient(Base):
     __tablename__ = "cocktail_ingredients"
-    __table_args__ = (CheckConstraint("amount IS NULL OR amount > 0", name="amount_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount IS NULL OR amount > 0", name="amount_positive"),
+        CheckConstraint(f"unit IS NULL OR {sql_in('unit', UNITS)}", name="unit"),
+    )
 
     cocktail_id: Mapped[int] = mapped_column(
         ForeignKey("cocktails.id", ondelete="CASCADE"), primary_key=True
@@ -307,8 +318,7 @@ class CocktailIngredient(Base):
     ingredient_id: Mapped[int] = mapped_column(
         ForeignKey("ingredients.id", ondelete="RESTRICT"), primary_key=True, index=True
     )
-    # Количество в нормализованных единицах (ml, dash, leaf, piece, ...);
-    # NULL — «по вкусу» / «долить».
+    # Количество в единицах unit (UNITS: объём — всегда ml); NULL — «по вкусу» / «долить».
     amount: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     unit: Mapped[str | None] = mapped_column(String(16))
     # Исходная запись количества, например из TheCocktailDB: "1 1/2 oz".

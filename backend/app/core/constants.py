@@ -27,6 +27,29 @@ GLASSES = (
     "pint",
     "other",
 )
+# Единица количества в рецепте (закрытый список). Объём всегда хранится в мл;
+# остальное — штучные и «кухонные» единицы. top — «долить доверху» (amount = NULL).
+UNITS = (
+    "ml",
+    "g",
+    "tsp",
+    "tbsp",
+    "dash",
+    "drop",
+    "splash",
+    "pinch",
+    "part",
+    "piece",
+    "slice",
+    "wedge",
+    "twist",
+    "peel",
+    "cube",
+    "sprig",
+    "leaf",
+    "scoop",
+    "top",
+)
 # Сложность приготовления: 1 — просто, 3 — сложно
 DIFFICULTY_RANGE = (1, 3)
 

@@ -1,0 +1,163 @@
+{
+ "blended whiskey": {
+  "idIngredient": "66",
+  "strIngredient": "Blended Whiskey",
+  "strDescription": null,
+  "strType": "Whiskey",
+  "strAlcohol": "Yes",
+  "strABV": "40"
+ },
+ "cherry": {
+  "idIngredient": "106",
+  "strIngredient": "Cherry",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "coca-cola": {
+  "idIngredient": "128",
+  "strIngredient": "Coca-Cola",
+  "strDescription": "Coca-Cola, or Coke, is a carbonated soft drink[1] produced by The Coca-Cola Company. Originally intended as a patent medicine, it was invented in the late 19th century by John Pemberton and was bought out by businessman Asa Griggs Candler, whose marketing tactics led Coca-Cola to its dominance of th",
+  "strType": "Soft Drink",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "cocoa powder": {
+  "idIngredient": "131",
+  "strIngredient": "Cocoa Powder",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "coconut milk": {
+  "idIngredient": "134",
+  "strIngredient": "Coconut Milk",
+  "strDescription": null,
+  "strType": "Milk",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "espresso": {
+  "idIngredient": "200",
+  "strIngredient": "Espresso",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "everclear": {
+  "idIngredient": "201",
+  "strIngredient": "Everclear",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "gin": {
+  "idIngredient": "2",
+  "strIngredient": "Gin",
+  "strDescription": "Gin is a distilled alcoholic drink that derives its predominant flavour from juniper berries (Juniperus communis). Gin is one of the broadest categories of spirits, all of various origins, styles, and flavour profiles, that revolve around juniper as a common ingredient.\r\n\r\nFrom its earliest origins ",
+  "strType": "Gin",
+  "strAlcohol": "Yes",
+  "strABV": "40"
+ },
+ "honey": {
+  "idIngredient": "260",
+  "strIngredient": "Honey",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "lemon": {
+  "idIngredient": "299",
+  "strIngredient": "lemon",
+  "strDescription": "The lemon, Citrus limon (L.) Osbeck, is a species of small evergreen tree in the flowering plant family Rutaceae, native to Asia.\r\n\r\nThe tree's ellipsoidal yellow fruit is used for culinary and non-culinary purposes throughout the world, primarily for its juice, which has both culinary and cleaning ",
+  "strType": "Fruit",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "light rum": {
+  "idIngredient": "305",
+  "strIngredient": "Light Rum",
+  "strDescription": "Light rums, also referred to as \"silver\" or \"white\" rums, in general, have very little flavor aside from a general sweetness. Light rums are sometimes filtered after aging to remove any colour. The majority of light rums come from Puerto Rico. Their milder flavors make them popular for use in mixed ",
+  "strType": "Rum",
+  "strAlcohol": "Yes",
+  "strABV": null
+ },
+ "lime": {
+  "idIngredient": "312",
+  "strIngredient": "Lime",
+  "strDescription": "A lime (from French lime, from Arabic līma, from Persian līmū, \"lemon\") is a hybrid citrus fruit, which is typically round, lime green, 3–6 centimetres (1.2–2.4 in) in diameter, and contains acidic juice vesicles.\r\n\r\nThere are several species of citrus trees whose fruits are called limes, including ",
+  "strType": "Fruit",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "mint": {
+  "idIngredient": "337",
+  "strIngredient": "Mint",
+  "strDescription": "Lamiaceae (/ˌleɪmiˈeɪsiˌaɪ/ or /ˌleɪmiˈeɪsiiː/) or Labiatae is a family of flowering plants commonly known as the mint or deadnettle family. Many of the plants are aromatic in all parts and include widely used culinary herbs, such as basil, mint, rosemary, sage, savory, marjoram, oregano, hyssop, th",
+  "strType": "Flower",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "mystery leaf": null,
+ "orange juice": {
+  "idIngredient": "352",
+  "strIngredient": "Orange Juice",
+  "strDescription": null,
+  "strType": "Juice",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "pineapple": {
+  "idIngredient": "397",
+  "strIngredient": "Pineapple",
+  "strDescription": "The pineapple (Ananas comosus) is a tropical plant with an edible multiple fruit consisting of coalesced berries, also called pineapples, and the most economically significant plant in the Bromeliaceae family.\r\n\r\nPineapples may be cultivated from a crown cutting of the fruit, possibly flowering in 5",
+  "strType": "Fruit",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "powdered sugar": {
+  "idIngredient": "409",
+  "strIngredient": "Powdered Sugar",
+  "strDescription": null,
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "soda water": {
+  "idIngredient": "455",
+  "strIngredient": "Soda Water",
+  "strDescription": null,
+  "strType": "Water",
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "sugar": {
+  "idIngredient": "476",
+  "strIngredient": "Sugar",
+  "strDescription": "Sugar is the generic name for sweet-tasting, soluble carbohydrates, many of which are used in food.",
+  "strType": null,
+  "strAlcohol": "No",
+  "strABV": null
+ },
+ "tequila": {
+  "idIngredient": "4",
+  "strIngredient": "Tequila",
+  "strDescription": "Tequila (Spanish pronunciation: [teˈkila] (About this sound listen)) is a regionally specific distilled beverage and type of alcoholic drink made from the blue agave plant, primarily in the area surrounding the city of Tequila, 65 km (40 mi) northwest of Guadalajara, and in the highlands (Los Altos)",
+  "strType": "Spirit",
+  "strAlcohol": "Yes",
+  "strABV": "40"
+ },
+ "vodka": {
+  "idIngredient": "1",
+  "strIngredient": "Vodka",
+  "strDescription": "Vodka is a distilled beverage composed primarily of water and ethanol, sometimes with traces of impurities and flavorings. Traditionally, vodka is made by the distillation of fermented cereal grains or potatoes, though some modern brands use other substances, such as fruits or sugar.\r\n\r\nSince the 18",
+  "strType": "Vodka",
+  "strAlcohol": "Yes",
+  "strABV": "40"
+ }
+}
