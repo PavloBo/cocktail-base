@@ -9,6 +9,24 @@ UNITS_PREFERENCE = ("ml", "oz")
 
 # Способ приготовления коктейля
 METHODS = ("build", "shake", "stir", "muddle", "blend", "layer")
+# Тип бокала (закрытый список; значения из TheCocktailDB сопоставляются при импорте, этап 3)
+GLASSES = (
+    "rocks",
+    "highball",
+    "collins",
+    "coupe",
+    "martini",
+    "margarita",
+    "hurricane",
+    "wine",
+    "flute",
+    "shot",
+    "mug",
+    "copper-mug",
+    "tiki",
+    "pint",
+    "other",
+)
 # Сложность приготовления: 1 — просто, 3 — сложно
 DIFFICULTY_RANGE = (1, 3)
 

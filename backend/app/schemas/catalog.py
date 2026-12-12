@@ -1,0 +1,97 @@
+"""Схемы ответов публичного API каталога.
+
+name — на запрошенном языке; is_fallback=True, если перевода нет и показан другой язык
+(английский, а если нет и его — любой имеющийся).
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Named(BaseModel):
+    slug: str
+    name: str
+    is_fallback: bool = False
+
+
+class ReferenceItem(Named):
+    """Значение справочника (бокал, метод) с числом видимых коктейлей."""
+
+    cocktail_count: int = 0
+
+
+class TagOut(Named):
+    kind: Literal["flavor", "occasion", "style"]
+
+
+class CategoryOut(Named):
+    sort_order: int
+
+
+class IngredientRef(Named):
+    is_alcoholic: bool
+    is_basic: bool
+    image_url: str | None
+
+
+class SubstituteOut(IngredientRef):
+    note: str | None = Field(description="Примечание к замене на запрошенном языке")
+
+
+class RecipeLine(BaseModel):
+    ingredient: IngredientRef
+    amount: float | None = Field(description="Количество в единицах unit; null — «по вкусу»")
+    unit: str | None
+    amount_text: str | None = Field(description="Исходная запись количества, если есть")
+    is_optional: bool
+    substitutes: list[SubstituteOut]
+
+
+class CocktailBrief(Named):
+    is_alcoholic: bool
+    image_url: str | None
+
+
+class CocktailSummary(CocktailBrief):
+    abv_estimate: float | None
+    glass: Named | None
+    method: Named | None
+    difficulty: int | None
+    popularity: int
+    tags: list[TagOut]
+
+
+class CocktailDetail(CocktailSummary):
+    description: str | None
+    instructions: list[str]
+    ingredients: list[RecipeLine]
+
+
+class IngredientSummary(IngredientRef):
+    abv: float | None
+    category: Named | None
+    cocktail_count: int = Field(description="Сколько видимых коктейлей используют ингредиент")
+
+
+class IngredientDetail(IngredientSummary):
+    description: str | None
+    substitutes: list[SubstituteOut]
+    cocktails: list[CocktailBrief]
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    total: int
+    page: int
+    page_size: int
+
+
+class SearchResult(BaseModel):
+    cocktails: list[CocktailBrief]
+    ingredients: list[IngredientRef]
+
+
+class AgeGateError(BaseModel):
+    detail: str
+    age_gate: Literal[True] = True

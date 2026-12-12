@@ -20,21 +20,35 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.collections import attribute_keyed_dict
 
-from app.core.constants import DIFFICULTY_RANGE, LOCALES, METHODS, TAG_KINDS, sql_in
+from app.core.constants import DIFFICULTY_RANGE, GLASSES, LOCALES, METHODS, TAG_KINDS, sql_in
 from app.db.base import Base, TimestampMixin
 
 LOCALE_CHECK = sql_in("locale", LOCALES)
 
 
+def search_normalize(value: Any) -> Any:
+    """SQL-функция search_normalize (миграция add_catalog_search): lower + ё→е.
+
+    Поиск сравнивает нормализованные строки, чтобы «черныи»/«чёрный» и регистр не мешали.
+    """
+    return func.search_normalize(value)
+
+
 def trgm_index(name: str, column: str) -> Index:
-    """GIN-индекс pg_trgm для нечёткого поиска по названию."""
-    return Index(name, column, postgresql_using="gin", postgresql_ops={column: "gin_trgm_ops"})
+    """GIN-индекс pg_trgm по нормализованному названию — для нечёткого поиска."""
+    return Index(
+        name,
+        search_normalize(text(column)).label("normalized"),
+        postgresql_using="gin",
+        postgresql_ops={"normalized": "gin_trgm_ops"},
+    )
 
 
 def slug_indexes(table: str) -> tuple[Index, Index]:
@@ -135,7 +149,7 @@ class IngredientTranslation(Base):
     __tablename__ = "ingredient_translations"
     __table_args__ = (
         CheckConstraint(LOCALE_CHECK, name="locale"),
-        trgm_index("ix_ingredient_translations_name_trgm", "name"),
+        trgm_index("ix_ingredient_translations_name_search", "name"),
     )
 
     ingredient_id: Mapped[int] = mapped_column(
@@ -220,6 +234,7 @@ class Cocktail(TimestampMixin, Base):
             name="abv_range",
         ),
         CheckConstraint(f"method IS NULL OR {sql_in('method', METHODS)}", name="method"),
+        CheckConstraint(f"glass IS NULL OR {sql_in('glass', GLASSES)}", name="glass"),
         CheckConstraint(
             f"difficulty IS NULL OR difficulty BETWEEN {DIFFICULTY_RANGE[0]} AND "
             f"{DIFFICULTY_RANGE[1]}",
@@ -265,7 +280,7 @@ class CocktailTranslation(Base):
     __tablename__ = "cocktail_translations"
     __table_args__ = (
         CheckConstraint(LOCALE_CHECK, name="locale"),
-        trgm_index("ix_cocktail_translations_name_trgm", "name"),
+        trgm_index("ix_cocktail_translations_name_search", "name"),
     )
 
     cocktail_id: Mapped[int] = mapped_column(
