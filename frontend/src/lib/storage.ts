@@ -21,4 +21,5 @@ export const STORAGE_KEYS = {
   language: 'drink.language',
   theme: 'drink.theme',
   ageGate: 'drink.ageGate',
+  units: 'drink.units',
 } as const

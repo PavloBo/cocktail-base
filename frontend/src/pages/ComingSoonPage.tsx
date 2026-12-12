@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
-type TitleKey = 'nav.cocktails' | 'nav.ingredients' | 'nav.bar'
+type TitleKey = 'nav.bar'
 
 /** Заглушка для разделов следующих этапов. */
 export function ComingSoonPage({ titleKey }: { titleKey: TitleKey }) {

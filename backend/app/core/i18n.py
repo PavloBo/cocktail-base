@@ -58,6 +58,22 @@ def pick_translation[T: HasLocale](
     return None, True
 
 
+def pick_field[T: HasLocale](
+    translations: Mapping[str, T], locale: str, field: str
+) -> tuple[object | None, bool]:
+    """Значение одного поля перевода с фолбэком по этому полю отдельно.
+
+    Если в русском переводе есть название, но нет шагов, шаги берутся из английского
+    (а не показывается пустой рецепт). Возвращает (значение, is_fallback).
+    """
+    for code in (locale, DEFAULT_LOCALE, *LOCALES):
+        translation = translations.get(code)
+        value = getattr(translation, field, None) if translation is not None else None
+        if value:
+            return value, code != locale
+    return None, False
+
+
 def pick_text(texts: Mapping[str, str] | None, locale: str) -> str | None:
     """То же для словарей вида {"ru": "...", "en": "..."} (например, Substitution.notes)."""
     if not texts:

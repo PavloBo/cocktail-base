@@ -65,6 +65,9 @@ class CocktailSummary(CocktailBrief):
 class CocktailDetail(CocktailSummary):
     description: str | None
     instructions: list[str]
+    content_is_fallback: bool = Field(
+        False, description="Описание или шаги показаны на другом языке (перевода нет)"
+    )
     ingredients: list[RecipeLine]
 
 
@@ -76,8 +79,16 @@ class IngredientSummary(IngredientRef):
 
 class IngredientDetail(IngredientSummary):
     description: str | None
+    content_is_fallback: bool = Field(
+        False, description="Описание показано на другом языке (перевода нет)"
+    )
     substitutes: list[SubstituteOut]
-    cocktails: list[CocktailBrief]
+    cocktails: list[CocktailBrief] = Field(
+        description=(
+            "Самые популярные коктейли с ингредиентом (не больше 12); все — "
+            "GET /cocktails?ingredient=<slug>, их число — cocktail_count"
+        )
+    )
 
 
 class Page[T](BaseModel):
