@@ -1,0 +1,29 @@
+# Окружение и секреты
+.env
+
+# Рабочие документы (только локально)
+/SPEC.md
+/PLAN.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+backend/media/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Claude Code: локальные настройки
+.claude/settings.local.json
+
+# Редакторы и ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

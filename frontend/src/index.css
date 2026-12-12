@@ -1,0 +1,40 @@
+@import 'tailwindcss';
+
+/* Дизайн-токены: приглушённая палитра, светлая тема по умолчанию,
+   тёмная — по настройке ОС. Переключатель темы появится на этапе 4. */
+:root {
+  --color-bg: #f7f4ef;
+  --color-surface: #ffffff;
+  --color-text: #2b2724;
+  --color-muted: #6f6861;
+  --color-accent: #9a6b4f;
+  --color-border: #e3ddd4;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #1d1c1b;
+    --color-surface: #272523;
+    --color-text: #ece7e1;
+    --color-muted: #a59d94;
+    --color-accent: #c79a7c;
+    --color-border: #3a3733;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-text: var(--color-text);
+  --color-muted: var(--color-muted);
+  --color-accent: var(--color-accent);
+  --color-border: var(--color-border);
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
+}
