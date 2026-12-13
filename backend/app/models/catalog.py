@@ -134,7 +134,7 @@ class Ingredient(TimestampMixin, Base):
         passive_deletes=True,
     )
     # passive_deletes="all": ORM не трогает строки рецептов при удалении ингредиента,
-    # и срабатывает ON DELETE RESTRICT в БД (удалять используемый ингредиент нельзя).
+    # и срабатывает ограничение FK в БД (удалять используемый ингредиент нельзя).
     cocktail_links: Mapped[list["CocktailIngredient"]] = relationship(
         back_populates="ingredient", passive_deletes="all"
     )
@@ -307,9 +307,13 @@ class CocktailIngredient(Base):
     cocktail_id: Mapped[int] = mapped_column(
         ForeignKey("cocktails.id", ondelete="CASCADE"), primary_key=True
     )
-    # RESTRICT: нельзя удалить ингредиент, пока он используется в рецептах.
+    # NO ACTION: нельзя удалить ингредиент, пока он используется в рецептах. Проверка —
+    # в конце команды, а не сразу (как у RESTRICT): удаление пользователя каскадом
+    # убирает и его ингредиенты, и его рецепты с ними, порядок каскадов не важен.
+    # Чужой приватный ингредиент в рецепт не попадёт — это держит триггер БД
+    # (миграция private_records_stay_with_owner).
     ingredient_id: Mapped[int] = mapped_column(
-        ForeignKey("ingredients.id", ondelete="RESTRICT"), primary_key=True, index=True
+        ForeignKey("ingredients.id"), primary_key=True, index=True
     )
     # Количество в единицах unit (UNITS: объём — всегда ml); NULL — «по вкусу» / «долить».
     amount: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))

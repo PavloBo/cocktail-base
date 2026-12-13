@@ -1,8 +1,10 @@
 """Запросы публичного каталога и сборка ответов API.
 
 Правила, которые здесь держатся для всех эндпоинтов:
-- только публичные записи (``is_public``), приватные не попадают никуда, включая
-  строки рецептов, замены и поиск по переводам;
+- публичные записи плюс приватные того, кто смотрит (``viewer_id``, ``visible_to``).
+  Каталог коктейлей, поиск и справочники зовут без viewer_id — там только публичное;
+  карточки, список ингредиентов и подбор показывают владельцу и его записи (этап 9).
+  Чужие приватные не попадают никуда, включая строки рецептов, замены и переводы;
 - без ``include_alcoholic`` алкогольные коктейли и ингредиенты исключаются,
   а их карточки поднимают ``AgeGateRequired`` (ответ 451);
 - названия — на языке запроса с фолбэком (``pick_translation``).
@@ -27,7 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, aliased, selectinload
 
-from app.core.constants import DEFAULT_LOCALE, GLASSES, METHODS
+from app.core.constants import DEFAULT_LOCALE, GLASSES, LOCALES, METHODS
 from app.core.i18n import pick_field, pick_text, pick_translation
 from app.core.reference_names import GLASS_NAMES, METHOD_NAMES
 from app.models import (
@@ -42,7 +44,7 @@ from app.models import (
     cocktail_tags,
 )
 from app.models.catalog import search_normalize
-from app.models.visibility import is_public, select_public
+from app.models.visibility import visible_to
 from app.schemas.catalog import (
     CategoryOut,
     CocktailBrief,
@@ -75,15 +77,17 @@ class AgeGateRequired(Exception):
 # --- Общие условия ------------------------------------------------------------
 
 
-def visible_cocktail(include_alcoholic: bool) -> ColumnElement[bool]:
-    condition = is_public(Cocktail)
+def visible_cocktail(include_alcoholic: bool, viewer_id: int | None = None) -> ColumnElement[bool]:
+    condition = visible_to(Cocktail, viewer_id)
     if not include_alcoholic:
         condition = condition & ~Cocktail.is_alcoholic
     return condition
 
 
-def visible_ingredient(include_alcoholic: bool) -> ColumnElement[bool]:
-    condition = is_public(Ingredient)
+def visible_ingredient(
+    include_alcoholic: bool, viewer_id: int | None = None
+) -> ColumnElement[bool]:
+    condition = visible_to(Ingredient, viewer_id)
     if not include_alcoholic:
         condition = condition & ~Ingredient.is_alcoholic
     return condition
@@ -122,6 +126,7 @@ def cocktail_brief(cocktail: Cocktail, locale: str) -> CocktailBrief:
         is_fallback=is_fallback,
         is_alcoholic=cocktail.is_alcoholic,
         image_url=cocktail.image_url,
+        is_private=cocktail.owner_id is not None,
     )
 
 
@@ -148,6 +153,7 @@ def ingredient_ref(ingredient: Ingredient, locale: str) -> IngredientRef:
         is_alcoholic=ingredient.is_alcoholic,
         is_basic=ingredient.is_basic,
         image_url=ingredient.image_url,
+        is_private=ingredient.owner_id is not None,
     )
 
 
@@ -185,6 +191,8 @@ class CocktailFilters:
     difficulties: Sequence[int] = field(default_factory=tuple)
     ingredients: Sequence[str] = field(default_factory=tuple)
     query: str | None = None
+    # Кто смотрит: его приватные коктейли и ингредиенты тоже участвуют (подбор).
+    viewer_id: int | None = None
     # Нечёткое совпадение (триграммы) вдобавок к подстроке. Каталог сначала ищет без него:
     # иначе «sour» находит «Funk and Soul»; триграммы — только если точных нет (опечатка).
     fuzzy: bool = True
@@ -203,7 +211,7 @@ def query_scores(query: str, *, fuzzy: bool = True) -> Select:
 def filtered_cocktails(filters: CocktailFilters) -> tuple[Select[tuple[Cocktail]], Subquery | None]:
     """Запрос коктейлей по фильтрам и подзапрос оценок совпадения с q (если q задан):
     он и фильтрует (JOIN), и годится для сортировки по релевантности — считается один раз."""
-    stmt = select(Cocktail).where(visible_cocktail(filters.include_alcoholic))
+    stmt = select(Cocktail).where(visible_cocktail(filters.include_alcoholic, filters.viewer_id))
     if filters.alcoholic is not None:
         stmt = stmt.where(Cocktail.is_alcoholic.is_(filters.alcoholic))
     if filters.abv_min is not None:
@@ -236,7 +244,7 @@ def filtered_cocktails(filters: CocktailFilters) -> tuple[Select[tuple[Cocktail]
             Cocktail.id.in_(
                 select(CocktailIngredient.cocktail_id)
                 .join(Ingredient, Ingredient.id == CocktailIngredient.ingredient_id)
-                .where(Ingredient.slug.in_(ingredients), is_public(Ingredient))
+                .where(Ingredient.slug.in_(ingredients), visible_to(Ingredient, filters.viewer_id))
                 .group_by(CocktailIngredient.cocktail_id)
                 .having(func.count(distinct(Ingredient.slug)) == len(ingredients))
             )
@@ -264,14 +272,16 @@ def translated_name_order(
     fallback: ColumnElement[str],
     locale: str,
 ) -> tuple[Select, ColumnElement[str]]:
-    """Присоединяет переводы на язык запроса и английский; возвращает выражение имени
-    с фолбэком (для сортировки по названию). fk — имя колонки-ссылки в таблице переводов."""
-    local = aliased(translation)
-    english = aliased(translation)
-    stmt = stmt.outerjoin(local, and_(getattr(local, fk) == key, local.locale == locale)).outerjoin(
-        english, and_(getattr(english, fk) == key, english.locale == DEFAULT_LOCALE)
-    )
-    return stmt, func.coalesce(local.name, english.name, fallback)
+    """Присоединяет переводы и возвращает выражение имени с тем же фолбэком, что при
+    показе (``pick_translation``: язык запроса → английский → любой по порядку LOCALES).
+    Иначе рецепт, написанный только по-русски, в английском списке стоял бы по slug,
+    а показывался по-русски. fk — имя колонки-ссылки в таблице переводов."""
+    names = []
+    for code in dict.fromkeys((locale, DEFAULT_LOCALE, *LOCALES)):
+        joined = aliased(translation)
+        stmt = stmt.outerjoin(joined, and_(getattr(joined, fk) == key, joined.locale == code))
+        names.append(joined.name)
+    return stmt, func.coalesce(*names, fallback)
 
 
 def resolve_query_mode(db: Session, filters: CocktailFilters) -> CocktailFilters:
@@ -319,8 +329,9 @@ def cocktail_detail(cocktail: Cocktail, locale: str, include_alcoholic: bool) ->
     instructions, instructions_fallback = pick_field(cocktail.translations, locale, "instructions")
     lines = []
     for link in cocktail.ingredients:
-        # Приватный ингредиент в публичном рецепте — ошибка данных; не раскрываем его.
-        if link.ingredient.owner_id is not None:
+        # Чужой приватный ингредиент в рецепте — ошибка данных (триггер БД её не
+        # пускает); не раскрываем его. Свой — в своём рецепте.
+        if link.ingredient.owner_id not in (None, cocktail.owner_id):
             continue
         lines.append(
             RecipeLine(
@@ -338,6 +349,8 @@ def cocktail_detail(cocktail: Cocktail, locale: str, include_alcoholic: bool) ->
         instructions=list(instructions or []),
         content_is_fallback=description_fallback or instructions_fallback,
         ingredients=lines,
+        # Приватный коктейль виден только владельцу — значит, это его рецепт.
+        recipe_id=cocktail.id if cocktail.owner_id is not None else None,
     )
 
 
@@ -352,9 +365,13 @@ def cocktail_detail_options() -> tuple:
     )
 
 
-def get_cocktail(db: Session, slug: str, *, locale: str, include_alcoholic: bool) -> CocktailDetail:
+def get_cocktail(
+    db: Session, slug: str, *, locale: str, include_alcoholic: bool, viewer_id: int | None = None
+) -> CocktailDetail:
     cocktail = db.scalar(
-        select_public(Cocktail).where(Cocktail.slug == slug).options(*cocktail_detail_options())
+        select(Cocktail)
+        .where(Cocktail.slug == slug, visible_to(Cocktail, viewer_id))
+        .options(*cocktail_detail_options())
     )
     if cocktail is None:
         raise NotFound
@@ -378,14 +395,16 @@ def random_cocktail(db: Session, filters: CocktailFilters, *, locale: str) -> Co
 # --- Ингредиенты --------------------------------------------------------------
 
 
-def cocktail_count_by_ingredient(include_alcoholic: bool) -> ColumnElement[int]:
+def cocktail_count_by_ingredient(
+    include_alcoholic: bool, viewer_id: int | None = None
+) -> ColumnElement[int]:
     """Коррелированный подзапрос: число видимых коктейлей с этим ингредиентом."""
     return (
         select(func.count(CocktailIngredient.cocktail_id))
         .join(Cocktail, Cocktail.id == CocktailIngredient.cocktail_id)
         .where(
             CocktailIngredient.ingredient_id == Ingredient.id,
-            visible_cocktail(include_alcoholic),
+            visible_cocktail(include_alcoholic, viewer_id),
         )
         .correlate(Ingredient)
         .scalar_subquery()
@@ -434,8 +453,9 @@ def list_ingredients(
     slugs: Sequence[str] = (),
     basic: bool | None = None,
     query: str | None = None,
+    viewer_id: int | None = None,
 ) -> tuple[list[IngredientSummary], int]:
-    stmt = select(Ingredient).where(visible_ingredient(include_alcoholic))
+    stmt = select(Ingredient).where(visible_ingredient(include_alcoholic, viewer_id))
     if slugs:
         stmt = stmt.where(Ingredient.slug.in_(slugs))
     if basic is not None:
@@ -461,7 +481,7 @@ def list_ingredients(
     stmt, name = translated_name_order(
         stmt, IngredientTranslation, "ingredient_id", Ingredient.id, Ingredient.slug, locale
     )
-    count = cocktail_count_by_ingredient(include_alcoholic).label("cocktail_count")
+    count = cocktail_count_by_ingredient(include_alcoholic, viewer_id).label("cocktail_count")
     rows = db.execute(
         stmt.add_columns(count)
         .order_by(name, Ingredient.id)
@@ -473,11 +493,11 @@ def list_ingredients(
 
 
 def get_ingredient(
-    db: Session, slug: str, *, locale: str, include_alcoholic: bool
+    db: Session, slug: str, *, locale: str, include_alcoholic: bool, viewer_id: int | None = None
 ) -> IngredientDetail:
     ingredient = db.scalar(
-        select_public(Ingredient)
-        .where(Ingredient.slug == slug)
+        select(Ingredient)
+        .where(Ingredient.slug == slug, visible_to(Ingredient, viewer_id))
         .options(
             *ingredient_options(),
             selectinload(Ingredient.substitutions)
@@ -495,7 +515,7 @@ def get_ingredient(
         .join(CocktailIngredient, CocktailIngredient.cocktail_id == Cocktail.id)
         .where(
             CocktailIngredient.ingredient_id == ingredient.id,
-            visible_cocktail(include_alcoholic),
+            visible_cocktail(include_alcoholic, viewer_id),
         )
     )
     total = db.scalar(select(func.count()).select_from(with_ingredient.subquery())) or 0

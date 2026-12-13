@@ -1,7 +1,9 @@
+from dataclasses import replace
+
 from fastapi import APIRouter
 
 from app.api.cocktails import Filters
-from app.api.deps import DbSession, Locale, PageParams
+from app.api.deps import DbSession, Locale, OptionalUser, PageParams
 from app.schemas.catalog import MatchPage, MatchRequest
 from app.services.matching import match_cocktails
 
@@ -15,14 +17,16 @@ def match(
     locale: Locale,
     filters: Filters,
     pagination: PageParams,
+    user: OptionalUser,
 ) -> MatchPage:
     """Что приготовить из бара: коктейли, где хватает всего или не хватает 1–2
     ингредиентов. Базовые (лёд, вода, сахар…) есть всегда, опциональные не считаются,
-    замены из бара засчитываются. Фильтры каталога и гейт 18+ — как у GET /cocktails."""
+    замены из бара засчитываются. Фильтры каталога и гейт 18+ — как у GET /cocktails.
+    Вошедшему подбираются и его рецепты, его ингредиенты в баре засчитываются."""
     outcome = match_cocktails(
         db,
         list(dict.fromkeys(body.ingredients)),
-        filters,
+        replace(filters, viewer_id=user.id if user else None),
         locale=locale,
         max_missing=body.max_missing,
         missing=body.missing,

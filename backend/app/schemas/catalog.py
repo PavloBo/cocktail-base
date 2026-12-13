@@ -35,6 +35,9 @@ class IngredientRef(Named):
     is_alcoholic: bool
     is_basic: bool
     image_url: str | None
+    is_private: bool = Field(
+        False, description="Свой приватный ингредиент (виден только владельцу)"
+    )
 
 
 class SubstituteOut(IngredientRef):
@@ -53,6 +56,7 @@ class RecipeLine(BaseModel):
 class CocktailBrief(Named):
     is_alcoholic: bool
     image_url: str | None
+    is_private: bool = Field(False, description="Свой рецепт (виден только владельцу)")
 
 
 class CocktailSummary(CocktailBrief):
@@ -71,6 +75,9 @@ class CocktailDetail(CocktailSummary):
         False, description="Описание или шаги показаны на другом языке (перевода нет)"
     )
     ingredients: list[RecipeLine]
+    recipe_id: int | None = Field(
+        None, description="Свой рецепт: id для /me/recipes/{id} (правка, удаление)"
+    )
 
 
 class IngredientSummary(IngredientRef):

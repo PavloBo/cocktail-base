@@ -8,6 +8,7 @@ from app.api.deps import (
     DbSession,
     IncludeAlcoholic,
     Locale,
+    OptionalUser,
     PageParams,
     SlugPath,
     SlugValue,
@@ -106,10 +107,20 @@ def random_cocktail(db: DbSession, locale: Locale, filters: Filters) -> Cocktail
 
 @router.get("/{slug}", response_model=CocktailDetail, responses=AGE_GATE_RESPONSE)
 def get_cocktail(
-    slug: SlugPath, db: DbSession, locale: Locale, include_alcoholic: IncludeAlcoholic = False
+    slug: SlugPath,
+    db: DbSession,
+    locale: Locale,
+    user: OptionalUser,
+    include_alcoholic: IncludeAlcoholic = False,
 ) -> CocktailDetail:
-    """Карточка коктейля: рецепт, шаги, замены ингредиентов."""
+    """Карточка коктейля: рецепт, шаги, замены ингредиентов. Свой рецепт — только владельцу."""
     try:
-        return catalog.get_cocktail(db, slug, locale=locale, include_alcoholic=include_alcoholic)
+        return catalog.get_cocktail(
+            db,
+            slug,
+            locale=locale,
+            include_alcoholic=include_alcoholic,
+            viewer_id=user.id if user else None,
+        )
     except catalog.NotFound:
         raise HTTPException(404, "Cocktail not found") from None

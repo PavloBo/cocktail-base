@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.constants import GLASSES, METHODS
@@ -99,16 +100,15 @@ def test_private_detail_is_404(api: TestClient, path: str) -> None:
     assert api.get(API + path, params={"include_alcoholic": True}).status_code == 404
 
 
-def test_private_ingredient_in_public_recipe_is_hidden(
-    api: TestClient, db: Session, private_catalog: PrivateCatalog
+def test_private_ingredient_cannot_join_public_recipe(
+    db: Session, private_catalog: PrivateCatalog
 ) -> None:
-    # Ошибка данных (схема пока не запрещает): публичный рецепт с приватным ингредиентом.
-    private_catalog.public_cocktail.ingredients.append(
-        CocktailIngredient(ingredient=private_catalog.private_ingredient, sort_order=5)
-    )
-    db.flush()
-    body = get(api, "/cocktails/public-daiquiri", include_alcoholic=True)
-    assert [line["ingredient"]["slug"] for line in body["ingredients"]] == ["public-rum"]
+    # Публичный рецепт с приватным ингредиентом раскрыл бы его — триггер БД не пускает.
+    with pytest.raises(IntegrityError), db.begin_nested():
+        private_catalog.public_cocktail.ingredients.append(
+            CocktailIngredient(ingredient=private_catalog.private_ingredient, sort_order=5)
+        )
+        db.flush()
 
 
 @pytest.mark.parametrize("path", ["/cocktails/mojito", "/ingredients/white-rum"])
