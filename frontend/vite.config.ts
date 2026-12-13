@@ -1,7 +1,9 @@
-/// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { configDefaults, defineConfig } from 'vitest/config'
+
+// E2E-стенд (playwright.config.ts) поднимает свой бэкенд на другом порту.
+const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8000'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -10,9 +12,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       // xfwd: бэкенд видит адрес клиента, а не прокси (лимиты попыток — на каждого).
-      '/api': { target: 'http://localhost:8000', xfwd: true },
+      '/api': { target: apiTarget, xfwd: true },
       // Фото, загруженные в админке.
-      '/media': { target: 'http://localhost:8000' },
+      '/media': { target: apiTarget },
     },
   },
   build: {
@@ -34,5 +36,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // Сценарии Playwright (e2e/) запускает сам Playwright, не Vitest.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
 })

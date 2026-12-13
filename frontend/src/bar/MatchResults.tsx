@@ -6,7 +6,7 @@ import { useMatch } from '../api/catalog'
 import type { IngredientRef, MatchResult } from '../api/types'
 import { CocktailCard } from '../components/CocktailCard'
 import { Pagination } from '../components/Pagination'
-import { Loading, LoadError } from '../components/QueryState'
+import { CardsSkeleton, LoadError } from '../components/QueryState'
 import { useSession } from '../auth/session'
 import { localePath, useLanguage } from '../i18n/useLanguage'
 import { isOutOfRange } from '../lib/pagination'
@@ -101,11 +101,11 @@ export function MatchResults({ group, page, onChange }: Props) {
             ))}
           </div>
           {match.isPending ? (
-            <Loading />
+            <CardsSkeleton />
           ) : match.isError ? (
             <LoadError onRetry={() => void match.refetch()} />
           ) : outOfRange ? (
-            <Loading />
+            <CardsSkeleton />
           ) : match.data.items.length === 0 ? (
             <p className="py-10 text-center text-muted">
               {counts.some((count) => count > 0) ? t('bar.groupEmpty') : t('bar.noResults')}

@@ -10,7 +10,7 @@ import { CocktailGrid } from '../components/CocktailCard'
 import { Pagination } from '../components/Pagination'
 import { PageOutOfRange } from '../components/PageOutOfRange'
 import { isOutOfRange } from '../lib/pagination'
-import { Loading, LoadError } from '../components/QueryState'
+import { CardsSkeleton, LoadError } from '../components/QueryState'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { FilterPanel } from './FilterPanel'
 import {
@@ -187,7 +187,7 @@ export function CatalogPage() {
           {wantsAlcoholOnly ? (
             <AgeGated isAlcoholic>{null}</AgeGated>
           ) : cocktails.isPending ? (
-            <Loading />
+            <CardsSkeleton />
           ) : cocktails.isError ? (
             <LoadError onRetry={() => void cocktails.refetch()} />
           ) : isOutOfRange(cocktails.data, filters.page) ? (

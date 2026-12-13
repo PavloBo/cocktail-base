@@ -57,6 +57,8 @@ def cocktail_filters(
         AfterValidator(lambda value: clean_search_query(value) if value is not None else None),
     ] = None,
 ) -> CocktailFilters:
+    if abv_min is not None and abv_max is not None and abv_min > abv_max:
+        raise HTTPException(status_code=422, detail="invalid_abv_range")
     return CocktailFilters(
         include_alcoholic=include_alcoholic,
         alcoholic=alcoholic,

@@ -18,6 +18,9 @@ from app.models import CocktailTranslation
         ("fr, de", None),
         ("ru;q=abc,uk", "uk"),
         ("*", None),
+        ("uk_UA", "uk"),  # регион через подчёркивание
+        ("en;q=2,uk;q=1", "en"),  # q > 1 — как 1, порядок решает
+        ("uk;q=1,en;q=5", "uk"),
     ],
 )
 def test_parse_accept_language(header: str | None, expected: str | None) -> None:

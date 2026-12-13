@@ -20,7 +20,6 @@ export function LanguageSwitcher() {
           to={switchLanguagePath(pathname, search, language) + hash}
           hrefLang={language}
           lang={language}
-          aria-label={LANGUAGE_NAMES[language]}
           title={LANGUAGE_NAMES[language]}
           aria-current={language === current ? 'true' : undefined}
           onClick={() => writeStorage(STORAGE_KEYS.language, language)}
@@ -28,7 +27,9 @@ export function LanguageSwitcher() {
             language === current ? 'bg-accent text-on-accent' : 'text-muted hover:text-text'
           }`}
         >
-          {LANGUAGE_LABELS[language]}
+          {/* Видимый код входит в доступное имя («RU Русский»): голосовое управление
+              находит ссылку по тому, что написано на экране (WCAG 2.5.3). */}
+          {LANGUAGE_LABELS[language]} <span className="sr-only">{LANGUAGE_NAMES[language]}</span>
         </Link>
       ))}
     </nav>

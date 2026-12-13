@@ -20,6 +20,7 @@ LocaleCode = Literal["ru", "uk", "en"]
 
 
 def get_locale(
+    request: Request,
     response: Response,
     lang: Annotated[
         LocaleCode | None,
@@ -28,6 +29,7 @@ def get_locale(
     accept_language: Annotated[str | None, Header(include_in_schema=False)] = None,
 ) -> str:
     locale = resolve_locale(lang, accept_language)
+    request.state.locale = locale  # и для ответов-ошибок (ResponseHeadersMiddleware)
     response.headers["Content-Language"] = locale
     response.headers["Vary"] = "Accept-Language"
     return locale

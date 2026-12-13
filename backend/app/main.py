@@ -26,6 +26,7 @@ from app.core.csrf import CsrfMiddleware
 from app.core.geo import open_country_lookup
 from app.core.rate_limit import RateLimiter
 from app.core.request_log import RequestLogMiddleware, configure_logging
+from app.core.response_headers import ResponseHeadersMiddleware
 from app.db.session import create_db_engine, create_session_factory
 from app.services.admin_jobs import ImportJob
 from app.services.google import GoogleClient
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # CSRF/лимита тела приходили с CORS-заголовками.
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(CsrfMiddleware)
+    app.add_middleware(ResponseHeadersMiddleware)
 
     if settings.cors_origins:
         app.add_middleware(
