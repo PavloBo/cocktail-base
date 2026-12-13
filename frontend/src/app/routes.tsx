@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router'
+import { Navigate, type RouteObject } from 'react-router'
 import { Layout } from '../components/Layout'
 import { LanguageRedirect } from '../components/LanguageRedirect'
 import { AboutPage } from '../pages/AboutPage'
@@ -35,6 +35,9 @@ const newRecipePage = async () => ({
 const editRecipePage = async () => ({
   Component: (await import('../recipes/RecipeFormPage')).EditRecipePage,
 })
+const admin = (name: keyof typeof import('../admin')) => async () => ({
+  Component: (await import('../admin'))[name],
+})
 const ingredientPage = async () => ({
   Component: (await import('../pages/IngredientPage')).IngredientPage,
 })
@@ -62,6 +65,26 @@ export const routes: RouteObject[] = [
       { path: 'reset-password', lazy: account('ResetPasswordPage') },
       { path: 'verify-email', lazy: account('VerifyEmailPage') },
       { path: 'profile', lazy: account('ProfilePage') },
+      {
+        path: 'admin',
+        lazy: admin('AdminLayout'),
+        children: [
+          { index: true, element: <Navigate to="cocktails" replace /> },
+          { path: 'cocktails', lazy: admin('CocktailListPage') },
+          { path: 'cocktails/new', lazy: admin('NewCocktailPage') },
+          { path: 'cocktails/:id', lazy: admin('EditCocktailPage') },
+          { path: 'ingredients', lazy: admin('IngredientListPage') },
+          { path: 'ingredients/new', lazy: admin('NewIngredientPage') },
+          { path: 'ingredients/:id', lazy: admin('EditIngredientPage') },
+          { path: 'categories', lazy: admin('CategoriesPage') },
+          { path: 'tags', lazy: admin('TagsPage') },
+          { path: 'substitutions', lazy: admin('SubstitutionsPage') },
+          { path: 'translations', lazy: admin('TranslationsPage') },
+          { path: 'import', lazy: admin('ImportPage') },
+          { path: 'users', lazy: admin('UsersPage') },
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
       { path: 'about', element: <AboutPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

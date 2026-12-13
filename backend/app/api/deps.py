@@ -137,6 +137,16 @@ def get_current_user(
 OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 
 
+def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
+    """Админка (SPEC §2): гостю — 401, вошедшему не администратору — 403."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="admin_required")
+    return user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]
+
+
 def get_viewer(
     response: Response,
     user: OptionalUser,

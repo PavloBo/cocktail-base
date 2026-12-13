@@ -9,6 +9,20 @@ API принимает только маленькие JSON (подбор по �
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_BODY_BYTES = 16 * 1024
+# Админке нужны тела крупнее: коктейль на трёх языках с шагами (JSON) и фото.
+# Фото читается уже после проверки роли, JSON админки — небольшой.
+ADMIN_PREFIX = "/api/v1/admin/"
+ADMIN_BODY_BYTES = 256 * 1024
+UPLOAD_PATH = "/api/v1/admin/uploads"
+UPLOAD_BODY_BYTES = 5 * 1024 * 1024
+
+
+def body_limit(path: str, default: int) -> int:
+    if path == UPLOAD_PATH:
+        return UPLOAD_BODY_BYTES
+    if path.startswith(ADMIN_PREFIX):
+        return ADMIN_BODY_BYTES
+    return default
 
 
 class BodyTooLarge(Exception):
@@ -39,10 +53,11 @@ class BodyLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        max_bytes = body_limit(scope.get("path", ""), self.max_bytes)
         for name, value in scope.get("headers", []):
             if name == b"content-length":
                 try:
-                    too_large = int(value) > self.max_bytes
+                    too_large = int(value) > max_bytes
                 except ValueError:
                     too_large = True
                 if too_large:
@@ -57,7 +72,7 @@ class BodyLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     raise BodyTooLarge
             return message
 

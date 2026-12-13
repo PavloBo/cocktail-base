@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     refresh_token_days: int = 30
     # Куда ведут ссылки из писем и редиректы после входа через Google.
     frontend_url: str = "http://localhost:5173"
+    # Фото, загруженные в админке; отдаются по /media/<имя>.
+    media_dir: Path = Path(__file__).resolve().parents[2] / "media"
     # Secure у cookie. По умолчанию — только в production (локально http).
     cookie_secure: bool | None = None
 

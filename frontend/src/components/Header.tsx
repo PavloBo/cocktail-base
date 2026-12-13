@@ -18,6 +18,8 @@ const PERSONAL_NAV = [
   { path: '/shopping-list', key: 'nav.shopping' },
   { path: '/my-recipes', key: 'nav.myRecipes' },
 ] as const
+/** Только администраторам: остальные о разделе не знают (и получают 404). */
+const ADMIN_NAV = [{ path: '/admin', key: 'nav.admin' }] as const
 
 export function Header() {
   const { t } = useTranslation()
@@ -38,7 +40,11 @@ export function Header() {
         </div>
         <nav aria-label={t('nav.label')} className="w-full sm:w-auto">
           <ul className="flex flex-wrap gap-x-4 gap-y-1">
-            {[...NAV, ...(user ? PERSONAL_NAV : [])].map(({ path, key }) => (
+            {[
+              ...NAV,
+              ...(user ? PERSONAL_NAV : []),
+              ...(user?.role === 'admin' ? ADMIN_NAV : []),
+            ].map(({ path, key }) => (
               <li key={path}>
                 <NavLink
                   to={localePath(language, path)}

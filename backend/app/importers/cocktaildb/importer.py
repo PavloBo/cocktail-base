@@ -52,6 +52,7 @@ from app.models import (
     Cocktail,
     CocktailIngredient,
     CocktailTranslation,
+    ImportExclusion,
     Ingredient,
     IngredientCategory,
     IngredientCategoryTranslation,
@@ -125,6 +126,8 @@ class Report:
     created: Counter[str] = field(default_factory=Counter)
     linked: Counter[str] = field(default_factory=Counter)
     unchanged: Counter[str] = field(default_factory=Counter)
+    # Удалённые в админке (список исключений) — не возвращаются.
+    excluded: Counter[str] = field(default_factory=Counter)
     warnings: Counter[str] = field(default_factory=Counter)
 
     def summary(self) -> str:
@@ -134,6 +137,8 @@ class Report:
                 f"{PLURALS[entity]:12} created={self.created[entity]:4} "
                 f"linked={self.linked[entity]:4} unchanged={self.unchanged[entity]:4}"
             )
+        if self.excluded:
+            lines.append("excluded: " + ", ".join(f"{k}={v}" for k, v in self.excluded.items()))
         if self.warnings:
             lines.append("warnings: " + ", ".join(f"{k}={v}" for k, v in self.warnings.items()))
         return "\n".join(lines)
@@ -157,10 +162,12 @@ class CocktailDBImporter:
         self.ingredients_by_slug: dict[str, Ingredient] = {}
         self.cocktails_by_ext: dict[str, Cocktail] = {}
         self.cocktails_by_slug: dict[str, Cocktail] = {}
+        self.excluded: set[str] = set()
 
     # --- Загрузка существующего ------------------------------------------------
 
     def _preload(self) -> None:
+        self.excluded = set(self.session.scalars(select(ImportExclusion.external_id)))
         for category in self.session.scalars(
             select(IngredientCategory).options(selectinload(IngredientCategory.translations))
         ):
@@ -363,6 +370,9 @@ class CocktailDBImporter:
             self.report.warnings["drinks without id"] += 1
             return
         external_id = str(drink["idDrink"])[:64]
+        if external_id in self.excluded:
+            self.report.excluded["cocktail"] += 1
+            return
         if external_id in self.cocktails_by_ext:
             self.report.unchanged["cocktail"] += 1
             return

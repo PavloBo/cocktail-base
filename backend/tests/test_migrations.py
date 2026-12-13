@@ -26,6 +26,7 @@ EXPECTED_TABLES = {
     "favorites",
     "ratings_notes",
     "shopping_list_items",
+    "import_exclusions",
 }
 
 

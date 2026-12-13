@@ -15,7 +15,8 @@
     "account": "Profile",
     "favorites": "Favorites",
     "shopping": "Shopping",
-    "myRecipes": "My recipes"
+    "myRecipes": "My recipes",
+    "admin": "Admin"
   },
   "search": {
     "label": "Search cocktails",
@@ -461,6 +462,151 @@
       "failed": "Could not save. Please try again.",
       "deleteFailed": "Could not delete. Please try again.",
       "ingredientNotFound": "Ingredient not found — it may have been deleted."
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "sections": {
+      "cocktails": "Cocktails",
+      "ingredients": "Ingredients",
+      "categories": "Categories",
+      "tags": "Tags",
+      "substitutions": "Substitutions",
+      "translations": "Translations",
+      "import": "Import",
+      "users": "Users"
+    },
+    "errors": {
+      "slug_taken": "This slug is already taken.",
+      "unknown_ingredient": "No such public ingredients",
+      "unknown_tag": "No such tags",
+      "unknown_category": "No such category",
+      "ingredient_in_use": "The ingredient is used in recipes (maybe in someone's private ones) and can't be deleted.",
+      "same_ingredient": "An ingredient can't substitute itself.",
+      "own_role": "You can't change your own role.",
+      "import_running": "An import is already running.",
+      "unsupported_image": "Use a JPEG, PNG or WebP file.",
+      "too_large": "The file or request is too large.",
+      "invalid_input": "Check the fields",
+      "not_found": "Not found.",
+      "unknown": "Something went wrong. Please try again."
+    },
+    "translationState": {
+      "reviewed": "reviewed",
+      "draft": "draft, not reviewed",
+      "missing": "no translation",
+      "any": "Everything that needs attention"
+    },
+    "delete": "Delete",
+    "confirmDelete": "Yes, delete",
+    "cancel": "Cancel",
+    "search": "Search",
+    "total_one": "{{count}} record",
+    "total_other": "{{count}} records",
+    "name": "Name",
+    "translations": "Translations",
+    "alcoholic": "Alcoholic",
+    "nonAlcoholic": "Non-alcoholic",
+    "prev": "Previous",
+    "next": "Next",
+    "image": "Photo",
+    "upload": "Upload a photo",
+    "uploading": "Uploading…",
+    "removeImage": "Remove photo",
+    "imageHint": "A TheCocktailDB address or your own JPEG, PNG or WebP file up to 5 MB.",
+    "required": "required",
+    "description": "Description",
+    "reviewed": "Translation reviewed",
+    "saved": "Saved.",
+    "save": "Save",
+    "add": "Add",
+    "openPublic": "Open on the site",
+    "locales": {
+      "en": "English",
+      "ru": "Русский",
+      "uk": "Українська"
+    },
+    "empty": "Nothing here.",
+    "show": "Show",
+    "entity": "What",
+    "locale": "Language",
+    "state": "State",
+    "translationsHint": "Records with no translation into the chosen language, or with one not yet reviewed (after an import, say). Open a record, fix the text and tick “Translation reviewed”.",
+    "cocktails": {
+      "new": "New cocktail",
+      "edit": "Cocktail",
+      "ingredientPlaceholder": "ingredient slug",
+      "steps": "Steps, one per line",
+      "glass": "Glass",
+      "method": "Method",
+      "difficulty": "Difficulty",
+      "abv": "ABV, %",
+      "popularity": "Popularity",
+      "override": "Alcohol",
+      "overrideAuto": "From ingredients",
+      "ingredients": "Ingredients",
+      "ingredient": "Ingredient",
+      "amount": "Amount",
+      "unit": "Unit",
+      "amountText": "As text",
+      "optional": "optional",
+      "removeLine": "Remove",
+      "addLine": "Add ingredient",
+      "deleteHint": "A TheCocktailDB cocktail: once deleted, the import won't bring it back.",
+      "count_one": "{{count}} cocktail",
+      "count_other": "{{count}} cocktails"
+    },
+    "ingredients": {
+      "new": "New ingredient",
+      "edit": "Ingredient",
+      "category": "Category",
+      "abv": "ABV, %",
+      "basic": "Basic (water, ice, sugar): matching doesn't require it",
+      "usedIn_one": "In {{count}} recipe",
+      "usedIn_other": "In {{count}} recipes",
+      "count_one": "{{count}} ingredient",
+      "count_other": "{{count}} ingredients"
+    },
+    "taxonomy": {
+      "new": "Add",
+      "sortOrder": "Order",
+      "kind": "Kind",
+      "kinds": {
+        "flavor": "Flavor",
+        "occasion": "Occasion",
+        "style": "Style"
+      },
+      "categoriesHint": "Ingredient categories. The English name is required. Deleting a category leaves its ingredients without one.",
+      "tagsHint": "Cocktail tags. The English name is required. Deleting a tag removes it from every cocktail."
+    },
+    "substitutions": {
+      "new": "New substitution",
+      "ingredient": "Ingredient (slug)",
+      "substitute": "Substitute (slug)",
+      "note": "Note",
+      "hint": "“A → B”: ingredient A in a recipe can be replaced with B. Both are public ingredients.",
+      "filter": "ingredient slug"
+    },
+    "import": {
+      "hint": "Loads new cocktails and ingredients from TheCocktailDB. Records already imported aren't overwritten, and cocktails deleted here don't come back. Takes a few minutes.",
+      "start": "Run import",
+      "states": {
+        "idle": "No import has run yet.",
+        "running": "Import is running…",
+        "done": "Import finished.",
+        "failed": "Import failed."
+      },
+      "started": "Started",
+      "finished": "Finished"
+    },
+    "users": {
+      "registered": "Joined",
+      "role": "Role",
+      "unverified": "email not verified",
+      "roles": {
+        "user": "User",
+        "admin": "Administrator"
+      }
     }
   }
 }
