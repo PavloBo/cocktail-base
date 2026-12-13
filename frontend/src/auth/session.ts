@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
 import { apiGet, apiSend, onSessionLost, refreshSession } from '../api/client'
 import { forgetGuestBar } from '../bar/barStore'
-import { BAR_KEY, resetBarSync } from '../bar/serverBarSync'
+import { BAR_KEY, resetBarSync, sessionGeneration } from '../bar/serverBarSync'
 import type { Language } from '../i18n/languages'
 import { useLanguage } from '../i18n/useLanguage'
 
@@ -165,11 +165,12 @@ export function useAuthActions() {
       },
       /** Гостевой бар — в аккаунт; ответ (весь серверный бар) сразу в кеш. */
       async mergeBar(ingredients: readonly string[]) {
+        const since = sessionGeneration()
         const state = await send<{ ingredients: string[] }>('POST', '/me/bar/merge', {
           ingredients,
         })
-        // Пока шёл перенос, могли выйти: бар уже не этого пользователя.
-        if (!queryClient.getQueryData<Session>(SESSION_KEY)?.user) return
+        // Пока шёл перенос, могли выйти или войти другим: бар уже не этого пользователя.
+        if (sessionGeneration() !== since) return
         await queryClient.cancelQueries({ queryKey: BAR_KEY })
         queryClient.setQueryData(BAR_KEY, state.ingredients)
       },

@@ -12,6 +12,10 @@ export interface AgeGateContextValue {
   decline: () => void
   /** Закрыть модалку без ответа (Esc, «Закрыть»). */
   dismiss: () => void
+  /** 18+ подтверждено в аккаунте вошедшего (забудется при выходе). */
+  confirmFromAccount: () => void
+  /** Выход: забыть подтверждение, пришедшее из аккаунта. */
+  forgetAccount: () => void
 }
 
 export const AgeGateContext = createContext<AgeGateContextValue | null>(null)

@@ -59,8 +59,20 @@ class RateLimiter:
 
 
 def client_ip(request: Request) -> str:
-    # Без доверенного прокси — адрес соединения. X-Forwarded-For подделывается клиентом.
-    return request.client.host if request.client else "unknown"
+    """Адрес клиента: адрес соединения или, за доверенным прокси, из X-Forwarded-For.
+
+    X-Forwarded-For читается справа налево: правые записи добавили наши прокси,
+    первая недоверенная — клиент. Левее неё всё мог подделать сам клиент.
+    """
+    peer = request.client.host if request.client else "unknown"
+    trusted = request.app.state.settings.trusted_proxies
+    if peer not in trusted:
+        return peer
+    hops = [hop.strip() for hop in request.headers.get("x-forwarded-for", "").split(",")]
+    for hop in reversed(hops):
+        if hop and hop not in trusted:
+            return hop[:64]
+    return peer
 
 
 def limiter_of(request: Request) -> RateLimiter:

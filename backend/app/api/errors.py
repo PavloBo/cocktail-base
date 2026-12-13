@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.core.request_log import request_id
 from app.services.catalog import AgeGateRequired
 
 AGE_GATE_STATUS = 451  # Unavailable For Legal Reasons
@@ -35,7 +36,13 @@ logger = logging.getLogger("app.errors")
 
 async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Непредвиденная ошибка: в лог — подробности, клиенту — JSON без внутренностей."""
-    logger.error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    logger.error(
+        "Unhandled error on %s %s",
+        request.method,
+        request.url.path,
+        exc_info=exc,
+        extra={"request_id": request_id(request.scope)},
+    )
     return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
 
 

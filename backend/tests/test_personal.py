@@ -67,7 +67,7 @@ def test_bar_add_remove_and_order(
     assert put(db_client, "/me/bar/mint").json() == {"ingredients": ["mint", "lime"]}
     assert put(db_client, "/me/bar/ghost").status_code == 404
     # Чужой приватный ингредиент не виден.
-    assert put(db_client, "/me/bar/secret-syrup").status_code == 404
+    assert put(db_client, "/me/bar/secret-syrup--mine").status_code == 404
     assert delete(db_client, "/me/bar/mint").json() == {"ingredients": ["lime"]}
     # Убрать отсутствующее — тоже без ошибки.
     assert delete(db_client, "/me/bar/soda").json() == {"ingredients": ["lime"]}
@@ -80,7 +80,7 @@ def test_replace_bar_keeps_order(
     for slug in ("a-one", "b-two", "c-three"):
         make_ingredient(db, slug)
     put(db_client, "/me/bar/a-one")
-    body = {"ingredients": ["c-three", "ghost", "a-one", "secret-syrup", "b-two", "c-three"]}
+    body = {"ingredients": ["c-three", "ghost", "a-one", "secret-syrup--mine", "b-two", "c-three"]}
     assert put(db_client, "/me/bar", body).json() == {"ingredients": ["c-three", "a-one", "b-two"]}
     assert bar(db_client) == ["c-three", "a-one", "b-two"]
     assert put(db_client, "/me/bar", {"ingredients": []}).json() == {"ingredients": []}
@@ -123,7 +123,7 @@ def test_favorites(db_client: TestClient, db: Session, private_catalog: PrivateC
     # Алкогольный — только с 18+, как и его карточка.
     assert put(db_client, "/me/favorites/public-daiquiri").status_code == 451
     assert put(db_client, "/me/favorites/public-daiquiri", params=ALC).status_code == 204
-    assert put(db_client, "/me/favorites/secret-daiquiri", params=ALC).status_code == 404
+    assert put(db_client, "/me/favorites/secret-daiquiri--mine", params=ALC).status_code == 404
     assert put(db_client, "/me/favorites/ghost").status_code == 404
 
     page = db_client.get(API + "/me/favorites").json()
@@ -154,8 +154,8 @@ def test_owner_sees_own_private_cocktail(
     owner.email_verified_at = owner.created_at
     db.flush()
     login(db_client, owner.email)
-    assert put(db_client, "/me/favorites/secret-daiquiri", params=ALC).status_code == 204
-    state = db_client.get(API + "/me/cocktails/secret-daiquiri", params=ALC).json()
+    assert put(db_client, "/me/favorites/secret-daiquiri--mine", params=ALC).status_code == 204
+    state = db_client.get(API + "/me/cocktails/secret-daiquiri--mine", params=ALC).json()
     assert state["favorite"] is True
 
 
@@ -208,8 +208,10 @@ def test_rating_validation(
     ):
         assert put(db_client, "/me/ratings/lemonade", body).status_code == 422, body
     assert put(db_client, "/me/ratings/lemonade", {"note": "x" * 2000}).status_code == 200
-    assert put(db_client, "/me/ratings/secret-daiquiri", {"rating": 3}, ALC).status_code == 404
-    assert db_client.get(API + "/me/cocktails/secret-daiquiri", params=ALC).status_code == 404
+    assert (
+        put(db_client, "/me/ratings/secret-daiquiri--mine", {"rating": 3}, ALC).status_code == 404
+    )
+    assert db_client.get(API + "/me/cocktails/secret-daiquiri--mine", params=ALC).status_code == 404
 
 
 def test_ratings_are_private(db_client: TestClient, db: Session) -> None:
@@ -311,7 +313,7 @@ def test_shopping_list_age_gate_and_unknown(
     gated = post(db_client, "/me/shopping-list", {"cocktails": ["mojito"]})
     assert (gated.status_code, gated.json()["age_gate"]) == (451, True)
     assert post(db_client, "/me/shopping-list", {"cocktails": ["ghost"]}).status_code == 404
-    secret = post(db_client, "/me/shopping-list", {"cocktails": ["secret-daiquiri"]})
+    secret = post(db_client, "/me/shopping-list", {"cocktails": ["secret-daiquiri--mine"]})
     assert secret.status_code == 404
     assert post(db_client, "/me/shopping-list", {"cocktails": []}).status_code == 422
     too_many = {"cocktails": [f"c-{n}" for n in range(21)]}

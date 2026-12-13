@@ -114,7 +114,7 @@ def private_catalog(db: Session) -> PrivateCatalog:
     owner = make_user(db, "owner@example.com")
     other = make_user(db, "other@example.com")
     public_ingredient = make_ingredient(db, "public-rum", is_alcoholic=True)
-    private_ingredient = make_ingredient(db, "secret-syrup", owner=owner)
+    private_ingredient = make_ingredient(db, "secret-syrup--mine", owner=owner)
     return PrivateCatalog(
         owner=owner,
         other_user=other,
@@ -122,6 +122,6 @@ def private_catalog(db: Session) -> PrivateCatalog:
         public_cocktail=make_cocktail(db, "public-daiquiri", [public_ingredient]),
         private_ingredient=private_ingredient,
         private_cocktail=make_cocktail(
-            db, "secret-daiquiri", [public_ingredient, private_ingredient], owner=owner
+            db, "secret-daiquiri--mine", [public_ingredient, private_ingredient], owner=owner
         ),
     )

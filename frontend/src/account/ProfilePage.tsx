@@ -347,7 +347,14 @@ function DeleteSection({ user }: { user: Profile }) {
             onChange={(event) => setConfirmation(event.target.value)}
           />
         )}
-        <FormError error={error} />
+        <FormError error={error}>
+          {/* Без пароля удалить можно только вскоре после входа. */}
+          {errorCode(error) === 'reauth_required' && (
+            <a href={googleLoginUrl(language, localePath(language, '/profile'))} className="link">
+              {t('account.google')}
+            </a>
+          )}
+        </FormError>
         <button
           type="submit"
           className="btn self-start border border-warning text-warning"

@@ -86,14 +86,20 @@ def test_public_slug_is_unique(db: Session) -> None:
         make_ingredient(db, "gin")
 
 
-def test_private_slug_is_unique_per_owner_only(db: Session) -> None:
+def test_slug_is_unique_across_public_and_private(db: Session) -> None:
     alice = make_user(db, "alice@example.com")
     bob = make_user(db, "bob@example.com")
     make_ingredient(db, "gin")
-    make_ingredient(db, "gin", owner=alice)
-    make_ingredient(db, "gin", owner=bob)
+    make_ingredient(db, "gin--alice", owner=alice)
     with pytest.raises(IntegrityError), db.begin_nested():
-        make_ingredient(db, "gin", owner=alice)
+        make_ingredient(db, "gin--alice", owner=bob)
+
+
+@pytest.mark.parametrize(("slug", "private"), [("gin", True), ("gin--mine", False)])
+def test_private_slugs_have_their_own_namespace(db: Session, slug: str, private: bool) -> None:
+    owner = make_user(db) if private else None
+    with pytest.raises(IntegrityError), db.begin_nested():
+        make_ingredient(db, slug, owner=owner)
 
 
 def test_basic_ingredient_cannot_be_alcoholic(db: Session) -> None:
@@ -145,7 +151,7 @@ def test_deleting_user_removes_personal_data(db: Session) -> None:
     user = make_user(db)
     rum = make_ingredient(db, "rum", is_alcoholic=True)
     cocktail = make_cocktail(db, "daiquiri", [rum])
-    private = make_cocktail(db, "my-daiquiri", [rum], owner=user)
+    private = make_cocktail(db, "daiquiri--mine", [rum], owner=user)
     db.add_all(
         [
             OAuthAccount(user_id=user.id, provider="google", provider_user_id="123"),

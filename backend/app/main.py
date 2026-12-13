@@ -10,6 +10,7 @@ from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.csrf import CsrfMiddleware
 from app.core.rate_limit import RateLimiter
+from app.core.request_log import RequestLogMiddleware, configure_logging
 from app.db.session import create_db_engine, create_session_factory
 from app.services.google import GoogleClient
 from app.services.mail import MemoryMailer, SmtpMailer
@@ -21,6 +22,8 @@ CORS_HEADERS = ["Content-Type", "Accept-Language", "X-CSRF-Token"]
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Фабрика приложения. Запуск: uvicorn app.main:create_app --factory."""
     settings = settings or get_settings()
+    if settings.environment != "test":
+        configure_logging()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -53,7 +56,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_credentials=True,
             allow_methods=CORS_METHODS,
             allow_headers=CORS_HEADERS,
+            expose_headers=["X-Request-ID"],
         )
+    # Самый внешний: в журнал попадают и отказы CORS/CSRF/лимита тела.
+    app.add_middleware(RequestLogMiddleware)
 
     api = APIRouter(prefix="/api/v1")
     for router in (health, cocktails, ingredients, reference, search, match, auth, me, personal):

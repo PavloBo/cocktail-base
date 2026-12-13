@@ -141,7 +141,7 @@ def test_pagination(bar_data: TestClient) -> None:
 def test_private_recipes_and_ingredients_ignored(
     db: Session, db_client: TestClient, private_catalog: PrivateCatalog
 ) -> None:
-    body = match(db_client, ["secret-syrup", "rum", "lime"], include_alcoholic=True)
+    body = match(db_client, ["secret-syrup--mine", "rum", "lime"], include_alcoholic=True)
     assert not any(slug.startswith("secret") for slug in slugs(body))
     for item in body["items"]:
         assert all(not m["slug"].startswith("secret") for m in item["missing"])

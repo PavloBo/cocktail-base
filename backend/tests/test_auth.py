@@ -587,3 +587,50 @@ def test_csrf_cookie_must_match_exactly(db_client: TestClient, db: Session) -> N
     # Исключение — только для точного пути подбора.
     near = db_client.post(API + "/matching", json={}, headers={})
     assert near.json() == {"detail": "csrf_failed"}
+
+
+def test_register_race_on_same_email(
+    db_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Второй из одновременных запросов не видит первого при проверке и падает на
+    # уникальности email: ответ тот же, что и для занятого адреса, а не 500.
+    make_verified(db)
+    real_scalar = db.scalar
+    first = iter([None])
+    monkeypatch.setattr(db, "scalar", lambda *a, **k: next(first, None) or real_scalar(*a, **k))
+    response = post(
+        db_client, "/auth/register", {"email": "anna@example.com", "password": PASSWORD}
+    )
+    assert response.status_code == 202
+    monkeypatch.undo()
+    assert len(db.scalars(select(User)).all()) == 1
+
+
+def test_login_replaces_session_left_in_browser(db_client: TestClient, db: Session) -> None:
+    make_verified(db)
+    make_verified(db, "bob@example.com")
+    login(db_client)
+    login(db_client, "bob@example.com")
+    # Сессия Анны из этого браузера закрыта, а не висит до истечения.
+    owners = db.scalars(select(AuthSession.user_id)).all()
+    assert owners == [db.scalar(select(User.id).where(User.email == "bob@example.com"))]
+
+
+def test_google_rate_limit_redirects_to_login(
+    google: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import HTTPException
+
+    from app.api import auth as auth_api
+
+    real_limit = auth_api.limit
+    google_calls = iter([False, True])  # вход в Google пропускаем, возврат — 429
+
+    def too_many(request: object, scope: str, **kwargs: object) -> None:
+        if scope == "google" and next(google_calls):
+            raise HTTPException(status_code=429, detail="too_many_requests")
+        real_limit(request, scope, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(auth_api, "limit", too_many)
+    location = google_flow(google, profile_of())
+    assert location == "http://localhost:5173/ru/login?error=too_many_requests"

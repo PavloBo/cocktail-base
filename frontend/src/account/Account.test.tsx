@@ -95,6 +95,12 @@ describe('вход', () => {
     )
   })
 
+  it('лимит попыток при возврате из Google — понятная ошибка', async () => {
+    mockCatalogApi()
+    renderApp('/ru/login?error=too_many_requests')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Слишком много попыток')
+  })
+
   it('ошибка Google из адреса показывается', async () => {
     mockCatalogApi()
     renderApp('/ru/login?error=google')
@@ -112,6 +118,7 @@ describe('вход', () => {
       expect(calls(fetchMock, '/me/bar/merge')[0]?.body).toEqual({ ingredients: ['lime', 'mint'] }),
     )
     await waitFor(() => expect(calls(fetchMock, '/me/age-confirmation')).toHaveLength(1))
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.ageGate)).toBe('account'))
   })
 
   it('перенесённый гостевой бар очищается, дальше бар — серверный', async () => {
@@ -173,7 +180,8 @@ describe('вход', () => {
     renderApp('/ru')
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
     expect(localStorage.getItem(STORAGE_KEYS.units)).toBe('oz')
-    expect(localStorage.getItem(STORAGE_KEYS.ageGate)).toBe('confirmed')
+    // 18+ из аккаунта помечено как «из аккаунта»: при выходе оно забудется.
+    expect(localStorage.getItem(STORAGE_KEYS.ageGate)).toBe('account')
   })
 })
 
@@ -280,6 +288,16 @@ describe('профиль', () => {
     expect(await screen.findByRole('link', { name: 'Войти' })).toBeInTheDocument()
     // Бар этого браузера уже в аккаунте — следующему гостю он не достаётся.
     expect(localStorage.getItem(STORAGE_KEYS.bar)).toBeNull()
+  })
+
+  it('после выхода 18+ из аккаунта не остаётся следующему', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi({ user: { ...USER, age_confirmed: true } })
+    const { router } = renderApp('/ru/profile')
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.ageGate)).toBe('account'))
+    await user.click(await screen.findByRole('button', { name: 'Выйти' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ru'))
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.ageGate)).toBeNull())
   })
 
   it('удаление аккаунта с подтверждением паролем', async () => {

@@ -4,7 +4,7 @@ import { useAgeGate } from '../age-gate/context'
 import { ApiError, apiGet, apiSend, type Page } from '../api/client'
 import type { CocktailBrief, CocktailSummary, IngredientRef, Named } from '../api/types'
 import { useUser } from '../auth/session'
-import { barSettled } from '../bar/serverBarSync'
+import { barSettled, sessionGeneration } from '../bar/serverBarSync'
 import { useLanguage } from '../i18n/useLanguage'
 
 /**
@@ -111,36 +111,42 @@ export function usePersonalActions() {
       Promise.all(keys.map((key) => queryClient.invalidateQueries({ queryKey: ['me', key] }))).then(
         () => undefined,
       )
-    const patchCocktail = (slug: string, patch: Partial<CocktailPersonal>) =>
+    // Ответ пришёл после выхода или смены пользователя — в кеш его не кладём.
+    const patchCocktail = (since: number, slug: string, patch: Partial<CocktailPersonal>) => {
+      if (sessionGeneration() !== since) return
       queryClient.setQueryData<CocktailPersonal>(cocktailKey(slug, includeAlcoholic), (old) =>
         old ? { ...old, ...patch } : old,
       )
+    }
 
     return {
       async setFavorite(slug: string, value: boolean) {
+        const since = sessionGeneration()
         await apiSend<null>(
           value ? 'PUT' : 'DELETE',
           `/me/favorites/${enc(slug)}`,
           undefined,
           gated,
         )
-        patchCocktail(slug, { favorite: value })
+        patchCocktail(since, slug, { favorite: value })
         await refresh('favorites')
       },
       async saveRating(slug: string, rating: number | null, note: string | null) {
+        const since = sessionGeneration()
         const saved = await apiSend<{ rating: number | null; note: string | null }>(
           'PUT',
           `/me/ratings/${enc(slug)}`,
           { rating, note },
           gated,
         )
-        patchCocktail(slug, saved)
+        patchCocktail(since, slug, saved)
         return saved
       },
       /** Недостающее для коктейлей — в список покупок. Возвращает добавленные позиции. */
       async addToShopping(cocktails: readonly string[]): Promise<ShoppingAdded> {
         // Недостающее сервер считает по бару: сначала пусть дойдут изменения бара.
         await barSettled()
+        const since = sessionGeneration()
         const result = await apiSend<ShoppingAdded>(
           'POST',
           '/me/shopping-list',
@@ -149,6 +155,7 @@ export function usePersonalActions() {
         )
         // Ответ — уже весь список: кладём его, а не перезапрашиваем.
         const { added: _added, ...list } = result
+        if (sessionGeneration() !== since) return result
         queryClient.setQueryData<ShoppingList>(shoppingKey(language, includeAlcoholic), list)
         await refresh('cocktail')
         return result

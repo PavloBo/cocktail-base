@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { BAR_KEY, barSettled, resetBarSync, sendBarWrite } from './serverBarSync'
+import { BAR_KEY, barSettled, resetBarSync, sendBarWrite, sessionGeneration } from './serverBarSync'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -39,5 +39,13 @@ describe('очередь записей серверного бара', () => {
     await new Promise((done) => setTimeout(done, 0))
     expect(second).not.toHaveBeenCalled()
     expect(queryClient.getQueryData(BAR_KEY)).toBeUndefined()
+  })
+})
+
+describe('поколение пользователя', () => {
+  it('меняется при сбросе — по нему личные ответы прежнего не попадают в кеш', () => {
+    const before = sessionGeneration()
+    resetBarSync()
+    expect(sessionGeneration()).toBe(before + 1)
   })
 })

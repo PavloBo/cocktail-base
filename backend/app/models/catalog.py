@@ -32,6 +32,7 @@ from app.core.constants import (
     GLASSES,
     LOCALES,
     METHODS,
+    PRIVATE_SLUG_SEPARATOR,
     TAG_KINDS,
     UNITS,
     sql_in,
@@ -59,21 +60,13 @@ def trgm_index(name: str, column: str) -> Index:
     )
 
 
-def slug_indexes(table: str) -> tuple[Index, Index]:
-    """Slug уникален среди публичных записей и отдельно у каждого владельца."""
+def slug_indexes(table: str) -> tuple[Index, CheckConstraint]:
+    """Slug уникален во всей таблице; «--» есть ровно у приватных (PRIVATE_SLUG_SEPARATOR)."""
     return (
-        Index(
-            f"uq_{table}_slug_public",
-            "slug",
-            unique=True,
-            postgresql_where=text("owner_id IS NULL"),
-        ),
-        Index(
-            f"uq_{table}_owner_slug",
-            "owner_id",
-            "slug",
-            unique=True,
-            postgresql_where=text("owner_id IS NOT NULL"),
+        Index(f"uq_{table}_slug", "slug", unique=True),
+        CheckConstraint(
+            f"(owner_id IS NULL) = (strpos(slug, '{PRIVATE_SLUG_SEPARATOR}') = 0)",
+            name="slug_namespace",
         ),
     )
 

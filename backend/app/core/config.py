@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import logging
 import secrets
@@ -28,6 +29,11 @@ class Settings(BaseSettings):
     # для прямых обращений к API с другого адреса. "*" запрещён: с credentials
     # это открыло бы API для любого сайта.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    # Прокси, которым верим в X-Forwarded-For (адрес клиента для лимитов попыток).
+    # Иначе за прокси (Vite в dev, nginx/Caddy после деплоя) у всех один адрес и
+    # лимит — общий на всех. От остальных X-Forwarded-For игнорируется: его
+    # подделывает клиент. Loopback безопасен и без прокси: снаружи с него не придут.
+    trusted_proxies: Annotated[list[str], NoDecode] = ["127.0.0.1", "::1"]
 
     # Подпись JWT (сессии, письма, вход через Google). В production обязателен:
     # не короче 32 символов и не значение-заглушка. Локально и в тестах слабый или
@@ -87,9 +93,9 @@ class Settings(BaseSettings):
             raise ValueError("FRONTEND_URL must be an http(s) origin without a trailing '/'")
         return value
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "trusted_proxies", mode="before")
     @classmethod
-    def parse_cors_origins(cls, value: Any) -> Any:
+    def parse_list(cls, value: Any) -> Any:
         """Принимает JSON-список или строку через запятую."""
         if isinstance(value, str):
             value = value.strip()
@@ -108,6 +114,13 @@ class Settings(BaseSettings):
                 raise ValueError(f"CORS origin must start with http:// or https://: {origin!r}")
             if origin.endswith("/"):
                 raise ValueError(f"CORS origin must not end with '/': {origin!r}")
+        return value
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def validate_trusted_proxies(cls, value: list[str]) -> list[str]:
+        for address in value:
+            ipaddress.ip_address(address)  # ValueError на не-IP (подсети не поддерживаем)
         return value
 
 

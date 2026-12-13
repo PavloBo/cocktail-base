@@ -42,6 +42,13 @@ def update_me(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> Profile:
     return profile(user)
 
 
+def _require_fresh_login(db: DbSession, session_id: int | None) -> None:
+    """Без пароля подтвердить личность нечем — нужен недавний вход (403 reauth_required)."""
+    session = db.get(AuthSession, session_id) if session_id is not None else None
+    if session is None or datetime.now(UTC) - session.created_at > FRESH_LOGIN:
+        raise HTTPException(status_code=403, detail="reauth_required")
+
+
 @router.post("/password", response_model=Profile, summary="Сменить (или задать) пароль")
 def change_password(
     body: ChangePasswordRequest,
@@ -57,9 +64,7 @@ def change_password(
         if not verify_password(user.password_hash, body.current_password or ""):
             raise HTTPException(status_code=400, detail="wrong_password")
     else:
-        session = db.get(AuthSession, session_id) if session_id is not None else None
-        if session is None or datetime.now(UTC) - session.created_at > FRESH_LOGIN:
-            raise HTTPException(status_code=403, detail="reauth_required")
+        _require_fresh_login(db, session_id)
     user.password_hash = hash_password(body.new_password)
     # Другие устройства выходят: пароль меняют и тогда, когда его украли.
     sessions.end_all_sessions(db, user, except_id=session_id)
@@ -83,11 +88,15 @@ def delete_me(
     user: CurrentUser,
     db: DbSession,
     settings: AppSettings,
+    access_token: Annotated[str | None, Cookie(include_in_schema=False)] = None,
 ) -> None:
     limit(request, "delete", key=str(user.id))
     if user.password_hash is not None:
         confirmed = verify_password(user.password_hash, body.password or "")
     else:
+        # Email виден в профиле — сам по себе он ничего не доказывает (чужой
+        # незаблокированный компьютер). Поэтому ещё и недавний вход, как для пароля.
+        _require_fresh_login(db, sessions.access_session_id(settings, access_token))
         confirmed = body.email == user.email
     if not confirmed:
         raise HTTPException(status_code=400, detail="confirmation_failed")

@@ -30,6 +30,14 @@ function setError(error: BarWriteError | null) {
   for (const listener of errorListeners) listener()
 }
 
+/**
+ * Номер «поколения» пользователя. Любой личный запрос запоминает его до отправки и
+ * не пишет ответ в кеш, если номер сменился: ответ — уже про прежнего пользователя.
+ */
+export function sessionGeneration(): number {
+  return generation
+}
+
 /** Выход, потеря сессии, смена пользователя: забыть всё, что делал прежний. */
 export function resetBarSync(): void {
   generation += 1
