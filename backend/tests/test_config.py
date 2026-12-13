@@ -54,3 +54,20 @@ def test_cors_allows_only_configured_origin(client: TestClient) -> None:
 def test_environment_is_restricted() -> None:
     with pytest.raises(ValidationError):
         make_settings(environment="staging")
+
+
+def test_jwt_secret_required_in_production() -> None:
+    for weak in ("", "change-me", "short"):
+        with pytest.raises(ValidationError):
+            make_settings(environment="production", jwt_secret=weak)
+    strong = "x" * 40
+    assert make_settings(environment="production", jwt_secret=strong).jwt_secret.get_secret_value()
+
+
+def test_weak_jwt_secret_replaced_locally() -> None:
+    settings = make_settings(environment="local", jwt_secret="change-me")
+    secret = settings.jwt_secret.get_secret_value()
+    assert secret != "change-me" and len(secret) >= 32
+    # В production cookie — только Secure.
+    assert make_settings(environment="production", jwt_secret="y" * 40).secure_cookies is True
+    assert settings.secure_cookies is False

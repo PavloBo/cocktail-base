@@ -16,7 +16,7 @@ from app.models.catalog import (
     cocktail_tags,
 )
 from app.models.personal import Favorite, RatingNote, ShoppingListItem, UserBarItem
-from app.models.user import OAuthAccount, User
+from app.models.user import AuthSession, OAuthAccount, User
 
 __all__ = [
     "Cocktail",
@@ -27,6 +27,7 @@ __all__ = [
     "IngredientCategory",
     "IngredientCategoryTranslation",
     "IngredientTranslation",
+    "AuthSession",
     "OAuthAccount",
     "RatingNote",
     "ShoppingListItem",

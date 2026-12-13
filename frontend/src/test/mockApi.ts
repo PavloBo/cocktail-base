@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import type { CocktailDetail, IngredientDetail } from '../api/types'
+import type { Profile } from '../auth/session'
 
 // Подмена API каталога для тестов: маленький набор данных и маршрутизация по пути.
 
@@ -94,6 +95,10 @@ const LIME_DETAIL: IngredientDetail = {
 interface Options {
   total?: number
   nonAlcoholic?: number
+  /** Кто уже вошёл (null — гость). */
+  user?: Profile | null
+  /** Настроен ли вход через Google. */
+  google?: boolean
 }
 
 function json(body: unknown, status = 200) {
@@ -103,10 +108,92 @@ function json(body: unknown, status = 200) {
   })
 }
 
-export function mockCatalogApi({ total = 444, nonAlcoholic = 44 }: Options = {}) {
+export const USER: Profile = {
+  id: 1,
+  email: 'anna@example.com',
+  display_name: 'Анна',
+  role: 'user',
+  locale: 'ru',
+  theme: 'auto',
+  units: 'ml',
+  email_verified: true,
+  age_confirmed: false,
+  has_password: true,
+  providers: [],
+  created_at: '2026-12-01T00:00:00Z',
+}
+export const PASSWORD = 'correct horse battery'
+
+export function mockCatalogApi({
+  total = 444,
+  nonAlcoholic = 44,
+  user = null,
+  google = false,
+}: Options = {}) {
+  // Сервер входа в памяти: кто вошёл и что прислали.
+  let current: Profile | null = user
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const path = url.pathname.replace('/api/v1', '')
+    const method = init?.method ?? 'GET'
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+    const headers = (init?.headers ?? {}) as Record<string, string>
+
+    if (path.startsWith('/auth') || path.startsWith('/me')) {
+      if (method !== 'GET' && headers['X-CSRF-Token'] !== 'csrf') {
+        return json({ detail: 'csrf_failed' }, 403)
+      }
+      if (path === '/auth/csrf') {
+        document.cookie = 'csrf_token=csrf; path=/'
+        return json({ csrf_token: 'csrf' })
+      }
+      if (path === '/auth/me') {
+        document.cookie = 'csrf_token=csrf; path=/'
+        return json({ user: current, can_refresh: false, csrf_token: 'csrf', google })
+      }
+      if (path === '/auth/login') {
+        if (body.email === 'new@example.com' && body.password === PASSWORD)
+          return json({ detail: 'email_not_verified' }, 403)
+        if (body.email !== USER.email || body.password !== PASSWORD)
+          return json({ detail: 'invalid_credentials' }, 401)
+        current = { ...USER }
+        return json(current)
+      }
+      if (['/auth/register', '/auth/resend-verification', '/auth/forgot-password'].includes(path))
+        return json({ detail: 'accepted' }, 202)
+      if (path === '/auth/verify-email' || path === '/auth/reset-password') {
+        if (body.token === 'used-token') return json({ detail: 'already_verified' }, 400)
+        if (body.token !== 'good-token') return json({ detail: 'invalid_token' }, 400)
+        current = { ...USER }
+        return json(current)
+      }
+      if (path === '/auth/logout') {
+        current = null
+        return new Response(null, { status: 204 })
+      }
+      if (!current) return json({ detail: 'not_authenticated' }, 401)
+      if (path === '/me' && method === 'PATCH') {
+        current = { ...current, ...body }
+        return json(current)
+      }
+      if (path === '/me' && method === 'DELETE') {
+        if (body.password !== PASSWORD) return json({ detail: 'confirmation_failed' }, 400)
+        current = null
+        return new Response(null, { status: 204 })
+      }
+      if (path === '/me/password') {
+        if (current.has_password && body.current_password !== PASSWORD)
+          return json({ detail: 'wrong_password' }, 400)
+        current = { ...current, has_password: true }
+        return json(current)
+      }
+      if (path === '/me/age-confirmation') {
+        current = { ...current, age_confirmed: true }
+        return json(current)
+      }
+      if (path === '/me/bar/merge') return json({ ingredients: body.ingredients })
+      if (path === '/me') return json(current)
+    }
     const include = url.searchParams.get('include_alcoholic') === 'true'
     const alcoholicOnly = url.searchParams.get('alcoholic')
     const gate = () => json({ detail: 'Age confirmation required', age_gate: true }, 451)

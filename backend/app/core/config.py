@@ -1,13 +1,20 @@
 import json
+import logging
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # .env лежит в корне репозитория (на уровень выше backend/)
 ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
+
+MIN_SECRET_LENGTH = 32
+WEAK_SECRETS = {"", "change-me", "changeme", "secret"}
+
+logger = logging.getLogger("app.config")
 
 
 class Settings(BaseSettings):
@@ -21,6 +28,64 @@ class Settings(BaseSettings):
     # для прямых обращений к API с другого адреса. "*" запрещён: с credentials
     # это открыло бы API для любого сайта.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+
+    # Подпись JWT (сессии, письма, вход через Google). В production обязателен:
+    # не короче 32 символов и не значение-заглушка. Локально и в тестах слабый или
+    # пустой секрет заменяется случайным на время процесса (сессии сбросятся
+    # при перезапуске) — с предупреждением в логе.
+    jwt_secret: SecretStr = SecretStr("")
+    access_token_minutes: int = 15
+    refresh_token_days: int = 30
+    # Куда ведут ссылки из писем и редиректы после входа через Google.
+    frontend_url: str = "http://localhost:5173"
+    # Secure у cookie. По умолчанию — только в production (локально http).
+    cookie_secure: bool | None = None
+
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    mail_from: str = "Drink <no-reply@drink.local>"
+
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
+
+    @property
+    def secure_cookies(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.environment == "production"
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret.get_secret_value())
+
+    @property
+    def google_redirect_uri(self) -> str:
+        # Через прокси фронтенда: cookie ставятся на тот же origin, что и сайт.
+        return f"{self.frontend_url}/api/v1/auth/google/callback"
+
+    @model_validator(mode="after")
+    def check_jwt_secret(self) -> "Settings":
+        secret = self.jwt_secret.get_secret_value()
+        if secret.lower() not in WEAK_SECRETS and len(secret) >= MIN_SECRET_LENGTH:
+            return self
+        if self.environment == "production":
+            raise ValueError(
+                f"JWT_SECRET must be at least {MIN_SECRET_LENGTH} characters and not a placeholder"
+            )
+        if self.environment == "local":
+            logger.warning(
+                "JWT_SECRET is weak or empty: using a random one for this process. "
+                "Sessions reset on restart. Set JWT_SECRET in .env."
+            )
+        self.jwt_secret = SecretStr(secrets.token_urlsafe(48))
+        return self
+
+    @field_validator("frontend_url")
+    @classmethod
+    def validate_frontend_url(cls, value: str) -> str:
+        if not value.startswith(("http://", "https://")) or value.endswith("/"):
+            raise ValueError("FRONTEND_URL must be an http(s) origin without a trailing '/'")
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

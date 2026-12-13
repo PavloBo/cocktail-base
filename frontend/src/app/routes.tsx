@@ -17,6 +17,9 @@ const ingredientsPage = async () => ({
   Component: (await import('../pages/IngredientsPage')).IngredientsPage,
 })
 const barPage = async () => ({ Component: (await import('../bar/BarPage')).BarPage })
+const account =
+  (name: 'LoginPage' | 'RegisterPage' | 'ResetPasswordPage' | 'VerifyEmailPage' | 'ProfilePage') =>
+  async () => ({ Component: (await import('../account'))[name] })
 const ingredientPage = async () => ({
   Component: (await import('../pages/IngredientPage')).IngredientPage,
 })
@@ -34,6 +37,11 @@ export const routes: RouteObject[] = [
       { path: 'ingredients', lazy: ingredientsPage },
       { path: 'ingredients/:slug', lazy: ingredientPage },
       { path: 'bar', lazy: barPage },
+      { path: 'login', lazy: account('LoginPage') },
+      { path: 'register', lazy: account('RegisterPage') },
+      { path: 'reset-password', lazy: account('ResetPasswordPage') },
+      { path: 'verify-email', lazy: account('VerifyEmailPage') },
+      { path: 'profile', lazy: account('ProfilePage') },
       { path: 'about', element: <AboutPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

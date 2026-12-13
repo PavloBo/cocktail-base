@@ -1,15 +1,18 @@
-"""Общие зависимости API: сессия БД, язык, гейт 18+, пагинация."""
+"""Общие зависимости API: сессия БД, язык, гейт 18+, пагинация, текущий пользователь."""
 
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from fastapi import Depends, Header, Path, Query, Response
+from fastapi import Cookie, Depends, Header, HTTPException, Path, Query, Request, Response
 from pydantic import AfterValidator, StringConstraints
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.core.constants import SLUG_PATTERN
 from app.core.i18n import resolve_locale
 from app.db.session import get_db
+from app.models import User
+from app.services.auth import session_user
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -94,3 +97,31 @@ SearchQuery = Annotated[
     Query(min_length=SEARCH_MIN_LENGTH, max_length=100, description="Часть названия"),
     AfterValidator(clean_search_query),
 ]
+
+
+# --- Вход ---------------------------------------------------------------------
+
+
+def get_settings_dep(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+AppSettings = Annotated[Settings, Depends(get_settings_dep)]
+
+
+def get_optional_user(
+    db: DbSession,
+    settings: AppSettings,
+    access_token: Annotated[str | None, Cookie(include_in_schema=False)] = None,
+) -> User | None:
+    return session_user(db, settings, access_token)
+
+
+def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -> User:
+    if user is None:
+        raise HTTPException(status_code=401, detail="not_authenticated")
+    return user
+
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+CurrentUser = Annotated[User, Depends(get_current_user)]

@@ -4,11 +4,15 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import cocktails, health, ingredients, match, reference, search
+from app.api import auth, cocktails, health, ingredients, match, me, reference, search
 from app.api.errors import register_error_handlers
 from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import Settings, get_settings
+from app.core.csrf import CsrfMiddleware
+from app.core.rate_limit import RateLimiter
 from app.db.session import create_db_engine, create_session_factory
+from app.services.google import GoogleClient
+from app.services.mail import MemoryMailer, SmtpMailer
 
 CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 CORS_HEADERS = ["Content-Type", "Accept-Language", "X-CSRF-Token"]
@@ -32,8 +36,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.state.settings = settings
+    app.state.rate_limiter = RateLimiter()
+    # В тестах письма не уходят по SMTP, а складываются в app.state.mailer.outbox.
+    app.state.mailer = MemoryMailer() if settings.environment == "test" else SmtpMailer(settings)
+    app.state.google_client = GoogleClient(settings)
     register_error_handlers(app)
+    # Порядок: последний добавленный — внешний. CORS снаружи, чтобы и отказы
+    # CSRF/лимита тела приходили с CORS-заголовками.
     app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(CsrfMiddleware)
 
     if settings.cors_origins:
         app.add_middleware(
@@ -45,7 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     api = APIRouter(prefix="/api/v1")
-    for router in (health, cocktails, ingredients, reference, search, match):
+    for router in (health, cocktails, ingredients, reference, search, match, auth, me):
         api.include_router(router.router)
     app.include_router(api)
     return app

@@ -9,6 +9,7 @@ from tests.conftest import alembic_config
 
 EXPECTED_TABLES = {
     "users",
+    "auth_sessions",
     "oauth_accounts",
     "ingredient_categories",
     "ingredient_category_translations",
