@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useAuthActions } from '../auth/session'
@@ -8,8 +8,12 @@ import { AuthCard, Field, FormError, Notice, PasswordField } from './Form'
 
 /** Без ?token — запрос письма; с токеном из письма — новый пароль. */
 export function ResetPasswordPage() {
-  const [params] = useSearchParams()
-  const token = params.get('token')
+  const [params, setParams] = useSearchParams()
+  // Токен — в состоянии, а из адресной строки (и истории браузера) убираем.
+  const [token] = useState(() => params.get('token'))
+  useEffect(() => {
+    if (params.has('token')) setParams({}, { replace: true })
+  }, [params, setParams])
   return token ? <NewPassword token={token} /> : <RequestLink />
 }
 

@@ -19,7 +19,7 @@ export function Header() {
   const bar = useBar()
   const session = useSession()
   const user = session.data?.user
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
 
   return (
     <header className="border-b border-border bg-surface/80 backdrop-blur">
@@ -84,7 +84,7 @@ export function Header() {
                   language,
                   pathname.endsWith('/login')
                     ? '/login'
-                    : `/login?next=${encodeURIComponent(pathname)}`,
+                    : `/login?next=${encodeURIComponent(pathname + search)}`,
                 )}
                 className="btn btn-secondary px-3 py-1 text-sm"
               >

@@ -1,19 +1,22 @@
 import { useEffect, useRef } from 'react'
 import { useAgeGate } from '../age-gate/context'
-import { readBarSnapshot } from '../bar/barStore'
-import { readStorage, STORAGE_KEYS, writeStorage } from '../lib/storage'
+import { markBarMerged, readBarSnapshot, unmergedBar } from '../bar/barStore'
+import { STORAGE_KEYS, writeStorage } from '../lib/storage'
 import { useTheme } from '../theme/context'
-import { useAuthActions, useUser } from './session'
+import { useAuthActions, useSessionLost, useUser } from './session'
 
 /**
  * Что делать, когда пользователь вошёл (любым способом, в том числе через Google
  * и при открытии сайта с живой сессией) — один раз на пользователя за загрузку:
- * - гостевой бар добавляется к серверному (SPEC §4.9; показ серверного бара — этап 8);
+ * - гостевой бар добавляется к серверному (SPEC §4.9; показ серверного бара — этап 8),
+ *   каждый ингредиент — один раз: удалённое из серверного бара не вернётся;
  * - подтверждение 18+ переносится в аккаунт и обратно (SPEC §10);
- * - тема и единицы: выбранное в профиле важнее; не выбранное там берётся из браузера.
+ * - тема: выбранная в профиле важнее, «как в системе» в профиле — берётся из браузера;
+ * - единицы: всегда из профиля (у них нет значения «не выбрано»).
  * Дальше смена темы в шапке сохраняется и в профиль.
  */
 export function SessionSync() {
+  useSessionLost()
   const user = useUser()
   const actions = useAuthActions()
   const ageGate = useAgeGate()
@@ -28,8 +31,14 @@ export function SessionSync() {
     if (syncedFor.current === user.id) return
     syncedFor.current = user.id
 
-    const bar = readBarSnapshot()
-    if (bar.length) void actions.mergeBar(bar).catch(() => undefined)
+    const userId = user.id
+    const bar = unmergedBar(userId)
+    if (bar.length) {
+      void actions
+        .mergeBar(bar)
+        .then(() => markBarMerged(userId, readBarSnapshot()))
+        .catch(() => undefined)
+    }
 
     if (ageGate.status === 'confirmed' && !user.age_confirmed) {
       void actions.confirmAge().catch(() => undefined)
@@ -40,9 +49,7 @@ export function SessionSync() {
     const changes: Parameters<typeof actions.updateProfile>[0] = {}
     if (user.theme !== 'auto') theme.setPreference(user.theme)
     else if (theme.preference !== 'auto') changes.theme = theme.preference
-    const localUnits = readStorage(STORAGE_KEYS.units) === 'oz' ? 'oz' : 'ml'
-    if (user.units !== 'ml') writeStorage(STORAGE_KEYS.units, user.units)
-    else if (localUnits !== 'ml') changes.units = localUnits
+    writeStorage(STORAGE_KEYS.units, user.units === 'ml' ? null : user.units)
     if (Object.keys(changes).length) void actions.updateProfile(changes).catch(() => undefined)
     // Синхронизация — по смене пользователя, не по каждому изменению профиля.
   }, [user, actions, ageGate, theme])

@@ -62,16 +62,19 @@ class OAuthAccount(CreatedAtMixin, Base):
 
 
 class AuthSession(CreatedAtMixin, Base):
-    """Сессия входа: одна на устройство/браузер. Refresh-токен хранится только хешем
-    и меняется при каждом обновлении; предыдущий хеш помнится, чтобы распознать
-    повторное использование украденного токена. Выход и смена пароля удаляют сессии."""
+    """Сессия входа: одна на устройство/браузер. Refresh-токен — «семейство.секрет»:
+    семейство постоянно для сессии, секрет меняется при каждом обновлении, в базе —
+    только хеш токена. Предъявили токен семейства, но не текущий — его украли,
+    сессия удаляется. Выход и смена пароля удаляют сессии."""
 
     __tablename__ = "auth_sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    family: Mapped[str] = mapped_column(String(64), unique=True)
     refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    previous_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Хеш прежнего токена: его повтор сразу после ротации — гонка вкладок, не кража.
+    previous_hash: Mapped[str | None] = mapped_column(String(64))
     rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

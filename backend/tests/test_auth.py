@@ -135,6 +135,14 @@ def test_register_again_before_verification_keeps_password(
         {"email": "a@example.com", "password": "x" * 129},
         {"email": "a@example.com", "password": PASSWORD, "role": "admin"},
         {"email": "a@example.com", "password": PASSWORD, "locale": "de"},
+        # Символы, которые в заголовке To дают нескольких получателей.
+        {"email": "a,b@example.com", "password": PASSWORD},
+        {"email": "a(b@example.com", "password": PASSWORD},
+        {"email": "a<b>@example.com", "password": PASSWORD},
+        {"email": 'a"b@example.com', "password": PASSWORD},
+        {"email": "a;b@example.com", "password": PASSWORD},
+        {"email": "a..b@example.com", "password": PASSWORD},
+        {"email": "a@exa_mple.com", "password": PASSWORD},
     ],
 )
 def test_register_validation(db_client: TestClient, body: dict) -> None:
@@ -148,6 +156,36 @@ def test_verify_rejects_bad_tokens(db_client: TestClient, db: Session) -> None:
     post(db_client, "/auth/forgot-password", {"email": user.email})
     reset = token_from(outbox(db_client)[-1])
     assert post(db_client, "/auth/verify-email", {"token": reset}).status_code == 400
+
+
+def test_verify_link_signs_in_only_once(db_client: TestClient) -> None:
+    post(db_client, "/auth/register", {"email": "fay@example.com", "password": PASSWORD})
+    token = token_from(outbox(db_client)[-1])
+    assert post(db_client, "/auth/verify-email", {"token": token}).status_code == 200
+    stranger = TestClient(db_client.app)
+    again = post(stranger, "/auth/verify-email", {"token": token})
+    assert again.status_code == 400
+    assert again.json() == {"detail": "already_verified"}
+    assert "refresh_token" not in stranger.cookies
+
+
+def test_verify_link_dies_with_password_change(db_client: TestClient, db: Session) -> None:
+    post(db_client, "/auth/register", {"email": "gus@example.com", "password": PASSWORD})
+    token = token_from(outbox(db_client)[-1])
+    user = db.scalar(select(User).where(User.email == "gus@example.com"))
+    user.password_hash = hash_password("another password")
+    db.flush()
+    assert post(db_client, "/auth/verify-email", {"token": token}).json() == {
+        "detail": "invalid_token"
+    }
+
+
+def test_verify_token_with_bad_subject(db_client: TestClient) -> None:
+    from app.core.security import encode_token
+
+    secret = db_client.app.state.settings.jwt_secret.get_secret_value()  # type: ignore[attr-defined]
+    token = encode_token(secret, "verify-email", timedelta(hours=1), sub="not-a-number")
+    assert post(db_client, "/auth/verify-email", {"token": token}).status_code == 400
 
 
 def test_resend_verification(db_client: TestClient) -> None:
@@ -195,19 +233,61 @@ def test_refresh_rotates_and_detects_reuse(db_client: TestClient, db: Session) -
     assert second and second != first
     assert db_client.get(API + "/me").status_code == 200
 
-    # Прежний токен сразу после ротации — гонка вкладок: 401, но сессия жива.
+    # Прежний токен сразу после ротации — гонка вкладок: 409, cookie не стираются
+    # (новые уже у браузера от другой вкладки), сессия жива.
     thief = TestClient(db_client.app)
     thief.cookies.set("refresh_token", first, path="/api/v1/auth")
-    assert post(thief, "/auth/refresh").status_code == 401
+    race = post(thief, "/auth/refresh")
+    assert race.status_code == 409
+    assert race.json() == {"detail": "refresh_race"}
+    assert "set-cookie" not in race.headers
     assert db.scalar(select(AuthSession)) is not None
+    assert post(db_client, "/auth/refresh").status_code == 204
+    third = db_client.cookies.get("refresh_token")
 
     # Позже — признак кражи: сессия удаляется, и владелец тоже выходит.
     session = db.scalar(select(AuthSession))
     session.rotated_at = datetime.now(UTC) - timedelta(minutes=5)
     db.flush()
+    thief.cookies.set("refresh_token", second, path="/api/v1/auth")
     assert post(thief, "/auth/refresh").status_code == 401
     assert db.scalar(select(AuthSession)) is None
+    assert third
     assert post(db_client, "/auth/refresh").status_code == 401
+
+
+def test_refresh_reuse_detected_after_many_rotations(db_client: TestClient, db: Session) -> None:
+    make_verified(db)
+    login(db_client)
+    stolen = db_client.cookies.get("refresh_token")
+    for _ in range(3):
+        assert post(db_client, "/auth/refresh").status_code == 204
+    thief = TestClient(db_client.app)
+    thief.cookies.set("refresh_token", stolen, path="/api/v1/auth")
+    assert post(thief, "/auth/refresh").status_code == 401
+    # Токен отстал на несколько ротаций — всё равно кража: сессии больше нет.
+    assert db.scalar(select(AuthSession)) is None
+    assert db_client.get(API + "/me").status_code == 401
+
+
+def test_refresh_with_unknown_or_malformed_token(db_client: TestClient, db: Session) -> None:
+    make_verified(db)
+    login(db_client)
+    for bad in ["no-dot-here", "unknown-family.secret", ".x", "x."]:
+        other = TestClient(db_client.app)
+        other.cookies.set("refresh_token", bad, path="/api/v1/auth")
+        assert post(other, "/auth/refresh").status_code == 401
+    # Чужие попытки не трогают живую сессию.
+    assert post(db_client, "/auth/refresh").status_code == 204
+
+
+def test_new_login_removes_expired_sessions(db_client: TestClient, db: Session) -> None:
+    make_verified(db)
+    login(db_client)
+    db.scalar(select(AuthSession)).expires_at = datetime.now(UTC) - timedelta(days=1)
+    db.flush()
+    login(TestClient(db_client.app))
+    assert len(db.scalars(select(AuthSession)).all()) == 1
 
 
 def test_refresh_without_cookie_or_expired(db_client: TestClient, db: Session) -> None:
@@ -269,15 +349,38 @@ def test_login_rate_limit(db_client: TestClient, db: Session) -> None:
     assert int(blocked.headers["Retry-After"]) > 0
 
 
+def forget_ips(client: TestClient) -> None:
+    """Как будто следующий запрос — с другого адреса: сбрасываем только счётчики IP."""
+    limiter = client.app.state.rate_limiter  # type: ignore[attr-defined]
+    for key in [k for k in limiter._hits if ":ip:" in k]:
+        del limiter._hits[key]
+
+
 def test_rate_limit_per_email_across_addresses(db_client: TestClient, db: Session) -> None:
     make_verified(db)
-    limiter = db_client.app.state.rate_limiter  # type: ignore[attr-defined]
-    for _ in range(5):
+    for _ in range(10):
         login(db_client, password="wrong password")
-        # Как будто с разных адресов: сбрасываем только счётчик IP.
-        for key in [k for k in limiter._hits if ":ip:" in k]:
-            del limiter._hits[key]
-    assert login(db_client).status_code == 429
+        forget_ips(db_client)
+    blocked = login(db_client)
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 60
+
+
+def test_successful_logins_do_not_count_against_email(db_client: TestClient, db: Session) -> None:
+    make_verified(db)
+    for _ in range(12):
+        assert login(db_client).status_code == 200
+        forget_ips(db_client)
+    # Неудачи до успешного входа обнуляются им.
+    for _ in range(9):
+        login(db_client, password="wrong password")
+        forget_ips(db_client)
+    assert login(db_client).status_code == 200
+    forget_ips(db_client)
+    for _ in range(9):
+        login(db_client, password="wrong password")
+        forget_ips(db_client)
+    assert login(db_client).status_code == 200
 
 
 # --- Сброс пароля ----------------------------------------------------------------
@@ -407,6 +510,38 @@ def test_google_failures_redirect_to_login(
     assert google.get(API + "/me").status_code == 401
 
 
+def test_google_long_name_is_trimmed(google: TestClient, db: Session) -> None:
+    profile = GoogleProfile(
+        subject="google-9", email="long@example.com", email_verified=True, name="  N " * 150
+    )
+    assert google_flow(google, profile) == "http://localhost:5173/ru/bar"
+    user = db.scalar(select(User).where(User.email == "long@example.com"))
+    assert user is not None and user.display_name and len(user.display_name) <= 100
+    assert not user.display_name.startswith(" ")
+
+
+def test_google_requires_boolean_email_verified(google: TestClient, db: Session) -> None:
+    profile = GoogleProfile(
+        subject="google-7",
+        email="str@example.com",
+        email_verified="true",  # type: ignore[arg-type]
+        name=None,
+    )
+    assert google_flow(google, profile).endswith("/login?error=google")
+    assert db.scalar(select(User).where(User.email == "str@example.com")) is None
+
+
+def test_google_callback_without_state_cookie(google: TestClient) -> None:
+    google.app.state.google_client = FakeGoogle(profile_of())  # type: ignore[attr-defined]
+    back = google.get(
+        API + "/auth/google/callback",
+        params={"code": "auth-code", "state": "whatever"},
+        follow_redirects=False,
+    )
+    assert back.headers["location"] == "http://localhost:5173/en/login?error=google"
+    assert google.app.state.google_client.calls == []  # type: ignore[attr-defined]
+
+
 def test_google_state_mismatch_and_open_redirect(google: TestClient) -> None:
     google.app.state.google_client = FakeGoogle(profile_of())  # type: ignore[attr-defined]
     google.get(API + "/auth/google/login", follow_redirects=False)
@@ -441,3 +576,14 @@ def test_one_google_account_per_user(db: Session) -> None:
     db.add(OAuthAccount(user_id=user.id, provider="google", provider_user_id="b"))
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+def test_csrf_cookie_must_match_exactly(db_client: TestClient, db: Session) -> None:
+    make_verified(db)
+    body = {"email": "anna@example.com", "password": PASSWORD}
+    csrf(db_client)
+    empty = {"X-CSRF-Token": ""}
+    assert db_client.post(API + "/auth/login", json=body, headers=empty).status_code == 403
+    # Исключение — только для точного пути подбора.
+    near = db_client.post(API + "/matching", json={}, headers={})
+    assert near.json() == {"detail": "csrf_failed"}

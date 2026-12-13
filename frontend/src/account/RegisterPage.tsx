@@ -24,6 +24,7 @@ export function RegisterPage() {
   const [error, setError] = useState<unknown>(null)
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [resent, setResent] = useState(false)
+  const [resendError, setResendError] = useState<unknown>(null)
 
   if (session.data?.user) return <Navigate to={next} replace />
 
@@ -39,12 +40,16 @@ export function RegisterPage() {
             type="button"
             className="btn btn-secondary self-start"
             onClick={() => {
-              void actions.resendVerification(sentTo).then(() => setResent(true))
+              void actions.resendVerification(sentTo).then(
+                () => setResent(true),
+                (caught: unknown) => setResendError(caught),
+              )
             }}
           >
             {t('account.resend')}
           </button>
         )}
+        <FormError error={resendError} />
       </AuthCard>
     )
   }

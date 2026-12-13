@@ -322,10 +322,12 @@
       "invalid_token": "The link is invalid or has expired. Ask for a new one.",
       "wrong_password": "The current password is wrong.",
       "confirmation_failed": "The confirmation didn't match.",
-      "too_many_requests": "Too many attempts. Wait a minute.",
+      "too_many_requests": "Too many attempts. Wait a little and try again.",
       "invalid_input": "Check the form fields.",
       "google": "Couldn't sign in with Google. Try again.",
-      "unknown": "Something went wrong. Try again."
+      "unknown": "Something went wrong. Try again.",
+      "already_verified": "This email is already confirmed — sign in with your password.",
+      "reauth_required": "To set a password, sign in with Google again first."
     }
   }
 }

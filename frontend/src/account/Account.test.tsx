@@ -5,6 +5,23 @@ import { STORAGE_KEYS } from '../lib/storage'
 import { PASSWORD, USER } from '../test/mockApi'
 import { mockCatalogApi, renderApp } from '../test/render'
 
+/** Мок API, где часть ответов подменена: `override` возвращает Response или undefined. */
+function mockWith(
+  override: (path: string, method: string) => Response | undefined,
+  options: Parameters<typeof mockCatalogApi>[0] = {},
+) {
+  const inner = mockCatalogApi(options)
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), 'http://localhost').pathname.replace('/api/v1', '')
+    return override(path, init?.method ?? 'GET') ?? inner(input, init)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+const reply = (body: unknown, status: number) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
 afterEach(() => vi.unstubAllGlobals())
 
 const calls = (fetchMock: ReturnType<typeof mockCatalogApi>, path: string) =>
@@ -97,6 +114,59 @@ describe('вход', () => {
     await waitFor(() => expect(calls(fetchMock, '/me/age-confirmation')).toHaveLength(1))
   })
 
+  it('гостевой бар переносится в аккаунт один раз, а не при каждой загрузке', async () => {
+    localStorage.setItem(STORAGE_KEYS.bar, JSON.stringify(['lime', 'mint']))
+    const fetchMock = mockCatalogApi({ user: USER })
+    const first = renderApp('/ru')
+    await waitFor(() => expect(calls(fetchMock, '/me/bar/merge')).toHaveLength(1))
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.barMerged)).not.toBeNull())
+    first.unmount()
+    // Новая загрузка: перенесённое не отправляется; добавленное после — да.
+    localStorage.setItem(STORAGE_KEYS.bar, JSON.stringify(['lime', 'mint', 'soda-water']))
+    renderApp('/ru')
+    await waitFor(() => expect(calls(fetchMock, '/me/bar/merge')).toHaveLength(2))
+    expect(calls(fetchMock, '/me/bar/merge')[1].body).toEqual({ ingredients: ['soda-water'] })
+  })
+
+  it('единицы берутся из профиля, а не из браузера', async () => {
+    localStorage.setItem(STORAGE_KEYS.units, 'oz')
+    const fetchMock = mockCatalogApi({ user: USER })
+    renderApp('/ru')
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.units)).toBeNull())
+    expect(calls(fetchMock, '/me').filter((call) => call.method === 'PATCH')).toEqual([])
+  })
+
+  it('сессия кончилась на сервере — интерфейс выходит', async () => {
+    const user = userEvent.setup()
+    mockWith(
+      (path, method) =>
+        (path === '/me' && method === 'PATCH') || path === '/auth/refresh'
+          ? reply({ detail: 'not_authenticated' }, 401)
+          : undefined,
+      { user: USER },
+    )
+    renderApp('/ru/profile')
+    const settings = within(await screen.findByRole('region', { name: 'Настройки' }))
+    await user.click(settings.getByRole('button', { name: 'Сохранить' }))
+    expect(await screen.findByText('Войдите, чтобы открыть профиль.')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Войти' })).toHaveLength(2)
+  })
+
+  it('ошибка повторной отправки письма показывается', async () => {
+    const user = userEvent.setup()
+    mockWith((path) =>
+      path === '/auth/resend-verification'
+        ? reply({ detail: 'too_many_requests' }, 429)
+        : undefined,
+    )
+    renderApp('/ru/login')
+    await fillLogin('new@example.com', PASSWORD)
+    await user.click(await screen.findByRole('button', { name: 'Отправить письмо ещё раз' }))
+    await waitFor(() =>
+      expect(screen.getAllByRole('alert').at(-1)).toHaveTextContent('Слишком много попыток'),
+    )
+  })
+
   it('настройки профиля применяются при входе', async () => {
     mockCatalogApi({ user: { ...USER, theme: 'dark', units: 'oz', age_confirmed: true } })
     renderApp('/ru')
@@ -129,6 +199,21 @@ describe('регистрация, подтверждение, сброс', () =>
     renderApp('/ru/verify-email?token=good-token')
     expect(await screen.findByText('Email подтверждён, вы вошли.')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Анна' })).toBeInTheDocument()
+  })
+
+  it('токен из ссылки не остаётся в адресной строке', async () => {
+    mockCatalogApi()
+    const { router } = renderApp('/ru/verify-email?token=good-token')
+    expect(await screen.findByText('Email подтверждён, вы вошли.')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('уже использованная ссылка подтверждения — предложение войти', async () => {
+    mockCatalogApi()
+    renderApp('/ru/verify-email?token=used-token')
+    expect(await screen.findByRole('alert')).toHaveTextContent('уже подтверждён')
+    // Кнопка входа в карточке (вторая — в шапке).
+    expect(screen.getAllByRole('link', { name: 'Войти' })).toHaveLength(2)
   })
 
   it('негодная ссылка — понятная ошибка', async () => {
@@ -188,9 +273,12 @@ describe('профиль', () => {
     const user = userEvent.setup()
     mockCatalogApi({ user: USER })
     const { router } = renderApp('/ru/profile')
+    localStorage.setItem(STORAGE_KEYS.bar, JSON.stringify(['lime']))
     await user.click(await screen.findByRole('button', { name: 'Выйти' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/ru'))
     expect(await screen.findByRole('link', { name: 'Войти' })).toBeInTheDocument()
+    // Бар этого браузера уже в аккаунте — следующему гостю он не достаётся.
+    expect(localStorage.getItem(STORAGE_KEYS.bar)).toBeNull()
   })
 
   it('удаление аккаунта с подтверждением паролем', async () => {

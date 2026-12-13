@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
-import { apiGet, apiSend, refreshSession } from '../api/client'
+import { useCallback, useEffect, useMemo } from 'react'
+import { apiGet, apiSend, onSessionLost, refreshSession } from '../api/client'
+import { forgetGuestBar } from '../bar/barStore'
 import type { Language } from '../i18n/languages'
 import { useLanguage } from '../i18n/useLanguage'
 
@@ -59,6 +60,26 @@ export function useUser(): Profile | null {
   return useSession().data?.user ?? null
 }
 
+/** Личные данные из кеша — прочь (на этапе 8 их станет больше). */
+function dropPersonalData(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === 'me' })
+}
+
+/** Сессия кончилась на сервере (выход на другом устройстве, смена пароля) — выходим и здесь. */
+export function useSessionLost() {
+  const queryClient = useQueryClient()
+  useEffect(
+    () =>
+      onSessionLost(() => {
+        queryClient.setQueryData<Session>(SESSION_KEY, (old) =>
+          old?.user ? { ...old, user: null } : old,
+        )
+        dropPersonalData(queryClient)
+      }),
+    [queryClient],
+  )
+}
+
 /** Действия с сессией: результат (профиль или выход) сразу кладётся в кеш. */
 export function useAuthActions() {
   const queryClient = useQueryClient()
@@ -111,8 +132,8 @@ export function useAuthActions() {
       async logout() {
         await send<unknown>('POST', '/auth/logout').catch(() => undefined)
         await setUser(null)
-        // Личные данные из кеша — прочь (на этапе 8 их станет больше).
-        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === 'me' })
+        dropPersonalData(queryClient)
+        forgetGuestBar()
       },
       async updateProfile(
         changes: Partial<Pick<Profile, 'display_name' | 'locale' | 'theme' | 'units'>>,
@@ -133,6 +154,8 @@ export function useAuthActions() {
       async deleteAccount(confirmation: { password: string } | { email: string }) {
         await send<unknown>('DELETE', '/me', confirmation)
         await setUser(null)
+        dropPersonalData(queryClient)
+        forgetGuestBar()
       },
       mergeBar(ingredients: readonly string[]) {
         return send<{ ingredients: string[] }>('POST', '/me/bar/merge', { ingredients })

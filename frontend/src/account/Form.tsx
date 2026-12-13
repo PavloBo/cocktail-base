@@ -65,6 +65,8 @@ export function FormError({ error, children }: { error: unknown; children?: Reac
     'invalid_credentials',
     'email_not_verified',
     'invalid_token',
+    'already_verified',
+    'reauth_required',
     'wrong_password',
     'confirmation_failed',
     'too_many_requests',

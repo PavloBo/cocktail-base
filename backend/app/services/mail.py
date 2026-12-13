@@ -40,10 +40,11 @@ class SmtpMailer:
         message.set_content(mail.body)
         try:
             with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
-                smtp.send_message(message)
-        except OSError:
-            # Адрес не пишем в лог: это личные данные.
-            logger.exception("Failed to send mail %r", mail.subject)
+                # Получатель — ровно этот адрес, а не разбор заголовка To.
+                smtp.send_message(message, to_addrs=[mail.to])
+        except OSError as error:
+            # Без трассировки: текст ошибок SMTP содержит адрес, а это личные данные.
+            logger.error("Failed to send mail %r: %s", mail.subject, type(error).__name__)
 
 
 class MemoryMailer:

@@ -1,13 +1,13 @@
 """Профиль, смена пароля, 18+, удаление аккаунта, перенос гостевого бара (этап 7)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
-from app.models import AuthSession, Ingredient, User, UserBarItem
+from app.models import AuthSession, Ingredient, OAuthAccount, User, UserBarItem
 from tests.conftest import PrivateCatalog
 from tests.factories import make_ingredient
 from tests.test_auth import API, PASSWORD, csrf, login, make_verified, post
@@ -69,6 +69,19 @@ def test_google_only_user_sets_password(db_client: TestClient, db: Session) -> N
     assert response.json()["has_password"] is True
 
 
+def test_first_password_needs_fresh_sign_in(db_client: TestClient, db: Session) -> None:
+    user = signed_in(db_client, db)
+    user.password_hash = None
+    session = db.scalar(select(AuthSession))
+    session.created_at = datetime.now(UTC) - timedelta(hours=1)
+    db.flush()
+    response = post(db_client, "/me/password", {"new_password": "first password"})
+    assert response.status_code == 403
+    assert response.json() == {"detail": "reauth_required"}
+    db.refresh(user)
+    assert user.password_hash is None
+
+
 def test_age_confirmation(db_client: TestClient, db: Session) -> None:
     signed_in(db_client, db)
     assert db_client.get(API + "/me").json()["age_confirmed"] is False
@@ -79,7 +92,11 @@ def test_delete_account_removes_personal_data(db_client: TestClient, db: Session
     user = signed_in(db_client, db)
     lime = make_ingredient(db, "lime")
     db.add(UserBarItem(user_id=user.id, ingredient_id=lime.id))
+    db.add(OAuthAccount(user_id=user.id, provider="google", provider_user_id="g-1"))
     db.flush()
+    for bad in ({}, {"email": "anna@example.com"}):
+        response = db_client.request("DELETE", API + "/me", json=bad, headers=csrf(db_client))
+        assert response.status_code == 400
     wrong = db_client.request(
         "DELETE", API + "/me", json={"password": "nope"}, headers=csrf(db_client)
     )
@@ -92,6 +109,7 @@ def test_delete_account_removes_personal_data(db_client: TestClient, db: Session
     assert db.get(User, user.id) is None
     assert db.scalar(select(UserBarItem)) is None
     assert db.scalar(select(AuthSession)) is None
+    assert db.scalar(select(OAuthAccount)) is None
     assert db.get(Ingredient, lime.id) is not None  # общий каталог не трогаем
     assert db_client.get(API + "/me").status_code == 401
 
@@ -123,6 +141,17 @@ def test_merge_guest_bar(
     assert sorted(merged) == ["lime", "mint"]
     assert db_client.get(API + "/me/bar").json()["ingredients"] == merged
     assert lime.id in {i.ingredient_id for i in db.scalars(select(UserBarItem))}
+
+
+def test_unknown_slugs_do_not_take_bar_room(db_client: TestClient, db: Session) -> None:
+    signed_in(db_client, db)
+    for n in range(99):
+        make_ingredient(db, f"have-{n}")
+    make_ingredient(db, "wanted")
+    post(db_client, "/me/bar/merge", {"ingredients": [f"have-{n}" for n in range(99)]})
+    # Одно место: несуществующий slug впереди не должен его занять.
+    merged = post(db_client, "/me/bar/merge", {"ingredients": ["ghost", "wanted"]}).json()
+    assert len(merged["ingredients"]) == 100 and "wanted" in merged["ingredients"]
 
 
 def test_merge_bar_respects_limit_and_owner(

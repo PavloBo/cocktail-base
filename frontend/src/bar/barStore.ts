@@ -67,6 +67,32 @@ export function readBarSnapshot(): readonly string[] {
   return snapshot()
 }
 
+/** Что из гостевого бара ещё не перенесено в аккаунт `userId`. */
+export function unmergedBar(userId: number): readonly string[] {
+  let merged: unknown = null
+  try {
+    merged = JSON.parse(readStorage(STORAGE_KEYS.barMerged) ?? 'null')
+  } catch {
+    // испорченная запись — считаем, что ничего не перенесено
+  }
+  const done =
+    merged && typeof merged === 'object' && 'user' in merged && merged.user === userId
+      ? parseBar(JSON.stringify((merged as { slugs?: unknown }).slugs ?? []))
+      : []
+  return snapshot().filter((slug) => !done.includes(slug))
+}
+
+/** Запомнить, что эти ингредиенты уже в аккаунте `userId` (не переносить снова). */
+export function markBarMerged(userId: number, slugs: readonly string[]): void {
+  writeStorage(STORAGE_KEYS.barMerged, JSON.stringify({ user: userId, slugs }))
+}
+
+/** Выход или удаление аккаунта: бар этого браузера не достаётся следующему. */
+export function forgetGuestBar(): void {
+  save([])
+  writeStorage(STORAGE_KEYS.barMerged, null)
+}
+
 /** Для тестов: забыть бар в памяти. */
 export function resetBarMemory(): void {
   memory = undefined

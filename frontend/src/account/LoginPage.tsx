@@ -23,6 +23,7 @@ export function LoginPage() {
     params.get('error') === 'google' ? { detail: 'google' } : null,
   )
   const [resent, setResent] = useState(false)
+  const [resendError, setResendError] = useState<unknown>(null)
 
   if (session.data?.user && !pending) return <Navigate to={next} replace />
 
@@ -64,7 +65,10 @@ export function LoginPage() {
               type="button"
               className="link mt-1 text-sm"
               onClick={() => {
-                void actions.resendVerification(email).then(() => setResent(true))
+                void actions.resendVerification(email).then(
+                  () => setResent(true),
+                  (caught: unknown) => setResendError(caught),
+                )
               }}
             >
               {t('account.resend')}
@@ -72,6 +76,7 @@ export function LoginPage() {
           )}
         </FormError>
         {resent && <Notice>{t('account.resent')}</Notice>}
+        <FormError error={resendError} />
         <button type="submit" className="btn btn-primary" disabled={pending}>
           {t('account.loginSubmit')}
         </button>

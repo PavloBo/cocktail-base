@@ -11,8 +11,12 @@ export function VerifyEmailPage() {
   const { t } = useTranslation()
   useDocumentTitle(t('account.verifyTitle'))
   const language = useLanguage()
-  const [params] = useSearchParams()
-  const token = params.get('token')
+  const [params, setParams] = useSearchParams()
+  // Токен — в состоянии, а из адресной строки (и истории браузера) убираем.
+  const [token] = useState(() => params.get('token'))
+  useEffect(() => {
+    if (params.has('token')) setParams({}, { replace: true })
+  }, [params, setParams])
   const actions = useAuthActions()
   const [state, setState] = useState<'pending' | 'done' | { error: unknown }>(
     token ? 'pending' : { error: { detail: 'invalid_token' } },

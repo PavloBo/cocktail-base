@@ -60,6 +60,7 @@ async function csrfToken(): Promise<string> {
   if (existing) return existing
   csrfRequest ??= fetch(buildUrl('/auth/csrf'), { headers: { Accept: 'application/json' } })
     .then(async (response) => {
+      if (!response.ok) throw new ApiError(response.status, null)
       const body = (await response.json()) as { csrf_token: string }
       return readCsrfCookie() ?? body.csrf_token
     })
@@ -71,21 +72,38 @@ async function csrfToken(): Promise<string> {
 
 let refreshRequest: Promise<boolean> | null = null
 
+async function sendRefresh(): Promise<boolean> {
+  const response = await fetch(buildUrl('/auth/refresh'), {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': await csrfToken() },
+  })
+  // 409 — тот же токен только что обновила другая вкладка: новые cookie уже у браузера.
+  return response.ok || response.status === 409
+}
+
 /**
- * Обновить сессию по refresh-cookie. Один запрос на всех: несколько вкладок
- * или запросов, получивших 401 одновременно, ждут один и тот же ответ.
+ * Обновить сессию по refresh-cookie. Внутри вкладки — один запрос на всех, кто
+ * получил 401 одновременно; между вкладками — по очереди (Web Locks): вкладка,
+ * дождавшаяся своей очереди, отправит уже новый токен, а не тот, что только что
+ * сменился (сервер счёл бы старый токен украденным).
  */
 export function refreshSession(): Promise<boolean> {
-  refreshRequest ??= csrfToken()
-    .then((token) =>
-      fetch(buildUrl('/auth/refresh'), { method: 'POST', headers: { 'X-CSRF-Token': token } }),
-    )
-    .then((response) => response.ok)
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  refreshRequest ??= (locks ? locks.request('drink-refresh', sendRefresh) : sendRefresh())
     .catch(() => false)
     .finally(() => {
       refreshRequest = null
     })
   return refreshRequest
+}
+
+type SessionLostListener = () => void
+const sessionLostListeners = new Set<SessionLostListener>()
+
+/** Сессия кончилась (401 на личных данных, обновить не удалось) — интерфейс выходит. */
+export function onSessionLost(listener: SessionLostListener): () => void {
+  sessionLostListeners.add(listener)
+  return () => sessionLostListeners.delete(listener)
 }
 
 async function request<T>(
@@ -107,8 +125,11 @@ async function request<T>(
     signal,
   })
   // Access-токен живёт 15 минут: на личных данных при 401 пробуем обновить сессию.
-  if (response.status === 401 && !retried && path.startsWith('/me') && (await refreshSession())) {
-    return request<T>(path, { params, language, signal }, init, true)
+  if (response.status === 401 && path.startsWith('/me')) {
+    if (!retried && (await refreshSession())) {
+      return request<T>(path, { params, language, signal }, init, true)
+    }
+    for (const listener of sessionLostListeners) listener()
   }
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null)

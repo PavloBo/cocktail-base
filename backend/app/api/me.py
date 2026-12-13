@@ -1,6 +1,6 @@
 """Профиль вошедшего пользователя (SPEC §6 Профиль, «Мой бар» — перенос гостевого)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
@@ -11,7 +11,7 @@ from app.api.deps import AppSettings, CurrentUser, DbSession
 from app.core.constants import MAX_BAR_SIZE
 from app.core.rate_limit import limit
 from app.core.security import hash_password, verify_password
-from app.models import Ingredient, UserBarItem
+from app.models import AuthSession, Ingredient, UserBarItem
 from app.models.visibility import visible_to
 from app.schemas.auth import (
     BarMergeRequest,
@@ -25,6 +25,10 @@ from app.services import auth as sessions
 from app.services.profile import profile
 
 router = APIRouter(prefix="/me", tags=["me"])
+
+# Первый пароль (аккаунт только с Google) — лишь вскоре после входа: иначе чужая
+# сессия (оставленный открытым компьютер) закрепилась бы в аккаунте паролем.
+FRESH_LOGIN = timedelta(minutes=10)
 
 
 @router.get("", response_model=Profile, summary="Профиль")
@@ -54,15 +58,17 @@ def change_password(
     access_token: Annotated[str | None, Cookie(include_in_schema=False)] = None,
 ) -> Profile:
     limit(request, "password", key=str(user.id))
-    if user.password_hash is not None and not verify_password(
-        user.password_hash, body.current_password or ""
-    ):
-        raise HTTPException(status_code=400, detail="wrong_password")
+    session_id = sessions.access_session_id(settings, access_token)
+    if user.password_hash is not None:
+        if not verify_password(user.password_hash, body.current_password or ""):
+            raise HTTPException(status_code=400, detail="wrong_password")
+    else:
+        session = db.get(AuthSession, session_id) if session_id is not None else None
+        if session is None or datetime.now(UTC) - session.created_at > FRESH_LOGIN:
+            raise HTTPException(status_code=403, detail="reauth_required")
     user.password_hash = hash_password(body.new_password)
     # Другие устройства выходят: пароль меняют и тогда, когда его украли.
-    sessions.end_all_sessions(
-        db, user, except_id=sessions.access_session_id(settings, access_token)
-    )
+    sessions.end_all_sessions(db, user, except_id=session_id)
     db.commit()
     return profile(user)
 
@@ -116,9 +122,9 @@ def get_bar(user: CurrentUser, db: DbSession) -> BarState:
 @router.post("/bar/merge", response_model=BarState, summary="Добавить гостевой бар к серверному")
 def merge_bar(body: BarMergeRequest, user: CurrentUser, db: DbSession) -> BarState:
     current = set(_bar_slugs(db, user.id))
-    room = MAX_BAR_SIZE - len(current)
-    wanted = [slug for slug in dict.fromkeys(body.ingredients) if slug not in current][:room]
-    if wanted:
+    room = max(MAX_BAR_SIZE - len(current), 0)
+    wanted = [slug for slug in dict.fromkeys(body.ingredients) if slug not in current]
+    if wanted and room:
         found = {
             slug: ingredient_id
             for slug, ingredient_id in db.execute(
@@ -127,9 +133,10 @@ def merge_bar(body: BarMergeRequest, user: CurrentUser, db: DbSession) -> BarSta
                 )
             )
         }
+        # Место занимают только существующие и видимые ингредиенты.
         rows = [
             {"user_id": user.id, "ingredient_id": found[slug]} for slug in wanted if slug in found
-        ]
+        ][:room]
         if rows:
             db.execute(insert(UserBarItem).values(rows).on_conflict_do_nothing())
             db.commit()

@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { useAuthActions, useSession, type Profile } from '../auth/session'
+import {
+  errorCode,
+  googleLoginUrl,
+  useAuthActions,
+  useSession,
+  type Profile,
+} from '../auth/session'
 import { Loading } from '../components/QueryState'
 import { LANGUAGES, type Language } from '../i18n/languages'
 import { localePath, useLanguage } from '../i18n/useLanguage'
@@ -17,7 +23,7 @@ export function ProfilePage() {
   const { t } = useTranslation()
   useDocumentTitle(t('account.profileTitle'))
   const language = useLanguage()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const session = useSession()
   const user = session.data?.user
 
@@ -28,7 +34,7 @@ export function ProfilePage() {
         <h1 className="text-3xl font-semibold tracking-tight">{t('account.profileTitle')}</h1>
         <p className="text-muted">{t('account.needLogin')}</p>
         <Link
-          to={localePath(language, `/login?next=${encodeURIComponent(pathname)}`)}
+          to={localePath(language, `/login?next=${encodeURIComponent(pathname + search)}`)}
           className="btn btn-primary self-start"
         >
           {t('nav.login')}
@@ -44,7 +50,7 @@ export function ProfilePage() {
         <p className="mt-2 text-muted">{t('account.signedInAs', { email: user.email })}</p>
       </header>
       <Settings user={user} />
-      <PasswordSection user={user} />
+      <PasswordSection user={user} google={session.data?.google ?? false} />
       <LogoutSection />
       <DeleteSection user={user} />
     </div>
@@ -119,6 +125,25 @@ function Settings({ user }: { user: Profile }) {
   const [units, setUnits] = useState(user.units)
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [error, setError] = useState<unknown>(null)
+  // Профиль могли изменить не из формы (сверка темы при входе, единицы на странице
+  // рецепта) — подхватываем, пока пользователь не начал править форму сам.
+  const [dirty, setDirty] = useState(false)
+  const [shown, setShown] = useState(user)
+  if (shown !== user) {
+    setShown(user)
+    if (!dirty) {
+      setName(user.display_name ?? '')
+      setLocale(user.locale)
+      setThemeValue(user.theme)
+      setUnits(user.units)
+    }
+  }
+  const edit =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      setDirty(true)
+      set(value)
+    }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -133,6 +158,7 @@ function Settings({ user }: { user: Profile }) {
       })
       theme.setPreference(themeValue)
       writeStorage(STORAGE_KEYS.units, units === 'ml' ? null : units)
+      setDirty(false)
       setStatus('saved')
       if (locale !== language) void navigate(localePath(locale, '/profile'))
     } catch (caught) {
@@ -148,7 +174,7 @@ function Settings({ user }: { user: Profile }) {
           label={t('account.displayName')}
           maxLength={100}
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => edit(setName)(event.target.value)}
         />
         <div className="grid gap-4 sm:grid-cols-3">
           <Select
@@ -156,14 +182,14 @@ function Settings({ user }: { user: Profile }) {
             label={t('account.language')}
             value={locale}
             options={LANGUAGES.map((value) => ({ value, label: LANGUAGE_NAMES[value] }))}
-            onChange={setLocale}
+            onChange={edit(setLocale)}
           />
           <Select
             id="profile-theme"
             label={t('account.theme')}
             value={themeValue}
             options={THEME_PREFERENCES.map((value) => ({ value, label: t(`theme.${value}`) }))}
-            onChange={setThemeValue}
+            onChange={edit(setThemeValue)}
           />
           <Select
             id="profile-units"
@@ -173,7 +199,7 @@ function Settings({ user }: { user: Profile }) {
               { value: 'ml', label: t('account.unitsMl') },
               { value: 'oz', label: t('account.unitsOz') },
             ]}
-            onChange={setUnits}
+            onChange={edit(setUnits)}
           />
         </div>
         <FormError error={error} />
@@ -186,8 +212,9 @@ function Settings({ user }: { user: Profile }) {
   )
 }
 
-function PasswordSection({ user }: { user: Profile }) {
+function PasswordSection({ user, google }: { user: Profile; google: boolean }) {
   const { t } = useTranslation()
+  const language = useLanguage()
   const actions = useAuthActions()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -237,7 +264,14 @@ function PasswordSection({ user }: { user: Profile }) {
           value={next}
           onChange={(event) => setNext(event.target.value)}
         />
-        <FormError error={error} />
+        <FormError error={error}>
+          {/* Первый пароль — только вскоре после входа: просим войти через Google снова. */}
+          {errorCode(error) === 'reauth_required' && google && (
+            <a href={googleLoginUrl(language, localePath(language, '/profile'))} className="link">
+              {t('account.google')}
+            </a>
+          )}
+        </FormError>
         {done && <Notice>{t('account.passwordChanged')}</Notice>}
         <button type="submit" className="btn btn-primary self-start" disabled={pending}>
           {user.has_password ? t('account.changePassword') : t('account.setPassword')}

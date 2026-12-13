@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -9,17 +10,23 @@ PASSWORD_MIN = 8
 PASSWORD_MAX = 128
 
 
+# Локальная часть — dot-atom (RFC 5322) без кавычек и комментариев: запятые, скобки,
+# «<>», «;» и кавычки в заголовке To превращали бы один адрес в несколько получателей.
+_LOCAL = re.compile(r"[a-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*")
+# Домен — метки из букв (в том числе не латинских), цифр и дефисов, хотя бы одна точка.
+_LABEL = r"[^\W_](?:[\w-]*[^\W_])?"
+_DOMAIN = re.compile(rf"{_LABEL}(?:\.{_LABEL})+")
+
+
 def _email(value: str) -> str:
     value = value.strip().lower()
     local, _, domain = value.partition("@")
     # Проверка формы, без попытки угадать «настоящесть» адреса: это решит письмо.
     if (
-        not local
-        or "." not in domain
-        or domain.startswith(".")
-        or domain.endswith(".")
-        or any(ch.isspace() for ch in value)
-        or "@" in domain
+        len(local) > 64
+        or not _LOCAL.fullmatch(local)
+        or not _DOMAIN.fullmatch(domain)
+        or "_" in domain
     ):
         raise ValueError("invalid email")
     return value

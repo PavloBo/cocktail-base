@@ -1,14 +1,16 @@
 """Сессии входа и cookie.
 
 - access — JWT на 15 минут (`sub`, `sid`), cookie `access_token`, путь `/api`;
-- refresh — случайный токен на 30 дней, cookie `refresh_token`, путь `/api/v1/auth`
+- refresh — «семейство.секрет» на 30 дней, cookie `refresh_token`, путь `/api/v1/auth`
   (уходит только на эндпоинты входа), `SameSite=Strict`; в базе — только хеш.
 
-Каждое обновление выдаёт новый refresh-токен. Предъявили прежний: если ротация была
-только что (две вкладки обновились одновременно) — просто 401, иначе это признак
-кражи, и сессия удаляется целиком.
+Каждое обновление выдаёт новый секрет того же семейства. Предъявили токен семейства,
+но не текущий: если это прежний и ротация была только что (две вкладки обновились
+одновременно) — `RefreshRace`, cookie не трогаем (новые уже у браузера); иначе это
+признак кражи, и сессия удаляется целиком — сколько бы ротаций ни прошло.
 """
 
+import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -49,9 +51,15 @@ def _access_token(settings: Settings, session: AuthSession) -> str:
 
 
 def start_session(db: Session, settings: Settings, user: User) -> Tokens:
-    refresh = random_token()
+    # Заодно убираем истёкшие сессии пользователя: брошенные устройства не копятся.
+    db.execute(
+        delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.expires_at <= _now())
+    )
+    family = random_token()
+    refresh = f"{family}.{random_token()}"
     session = AuthSession(
         user_id=user.id,
+        family=family,
         refresh_hash=sha256(refresh),
         expires_at=_now() + timedelta(days=settings.refresh_token_days),
     )
@@ -64,22 +72,42 @@ class RefreshFailed(Exception):
     pass
 
 
+class RefreshRace(Exception):
+    """Тот же токен только что обновили (другая вкладка): сессия жива, cookie не трогать."""
+
+
+def _family(refresh: str | None) -> str | None:
+    family, dot, secret = (refresh or "").partition(".")
+    return family if dot and family and secret else None
+
+
 def rotate_session(db: Session, settings: Settings, refresh: str) -> tuple[User, Tokens]:
-    token_hash = sha256(refresh)
-    session = db.scalar(select(AuthSession).where(AuthSession.refresh_hash == token_hash))
+    family = _family(refresh)
+    # Блокировка строки: два одновременных обновления одним токеном идут по очереди.
+    session = (
+        db.scalar(select(AuthSession).where(AuthSession.family == family).with_for_update())
+        if family
+        else None
+    )
     if session is None:
-        reused = db.scalar(select(AuthSession).where(AuthSession.previous_hash == token_hash))
-        if reused is not None and not (
-            reused.rotated_at and _now() - reused.rotated_at < ROTATION_GRACE
+        raise RefreshFailed
+    token_hash = sha256(refresh)
+    if not hmac.compare_digest(session.refresh_hash, token_hash):
+        if (
+            session.previous_hash == token_hash
+            and session.rotated_at
+            and _now() - session.rotated_at < ROTATION_GRACE
         ):
-            db.delete(reused)
-            db.commit()
+            raise RefreshRace
+        # Старый токен этой сессии — его украли (или текущий украден и уже обновлён).
+        db.delete(session)
+        db.commit()
         raise RefreshFailed
     if session.expires_at <= _now():
         db.delete(session)
         db.commit()
         raise RefreshFailed
-    new_refresh = random_token()
+    new_refresh = f"{family}.{random_token()}"
     session.previous_hash = token_hash
     session.refresh_hash = sha256(new_refresh)
     session.rotated_at = _now()
@@ -94,12 +122,16 @@ def session_user(db: Session, settings: Settings, access: str | None) -> User | 
     payload = decode_token(settings.jwt_secret.get_secret_value(), access, "access")
     if payload is None:
         return None
+    try:
+        user_id = int(payload.get("sub", 0))
+    except (TypeError, ValueError):
+        return None
     row = db.execute(
         select(User)
         .join(AuthSession, AuthSession.user_id == User.id)
         .where(
             AuthSession.id == payload.get("sid"),
-            User.id == int(payload.get("sub", 0)),
+            User.id == user_id,
             AuthSession.expires_at > _now(),
         )
     ).scalar_one_or_none()
@@ -110,12 +142,14 @@ def access_session_id(settings: Settings, access: str | None) -> int | None:
     if not access:
         return None
     payload = decode_token(settings.jwt_secret.get_secret_value(), access, "access")
-    return payload.get("sid") if payload else None
+    sid = payload.get("sid") if payload else None
+    return sid if isinstance(sid, int) else None
 
 
 def end_session(db: Session, settings: Settings, access: str | None, refresh: str | None) -> None:
-    if refresh:
-        db.execute(delete(AuthSession).where(AuthSession.refresh_hash == sha256(refresh)))
+    family = _family(refresh)
+    if family:
+        db.execute(delete(AuthSession).where(AuthSession.family == family))
     sid = access_session_id(settings, access)
     if sid is not None:
         db.execute(delete(AuthSession).where(AuthSession.id == sid))
@@ -152,5 +186,10 @@ def set_auth_cookies(response: Response, settings: Settings, tokens: Tokens) -> 
 
 def clear_auth_cookies(response: Response, settings: Settings) -> None:
     secure = settings.secure_cookies
-    response.delete_cookie(ACCESS_COOKIE, path=ACCESS_PATH, httponly=True, secure=secure)
-    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_PATH, httponly=True, secure=secure)
+    # Атрибуты те же, что при установке: иначе браузер может не сопоставить cookie.
+    response.delete_cookie(
+        ACCESS_COOKIE, path=ACCESS_PATH, httponly=True, secure=secure, samesite="lax"
+    )
+    response.delete_cookie(
+        REFRESH_COOKIE, path=REFRESH_PATH, httponly=True, secure=secure, samesite="strict"
+    )

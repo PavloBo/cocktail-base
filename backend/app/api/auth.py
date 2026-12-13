@@ -7,16 +7,17 @@
 
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import AppSettings, DbSession, OptionalUser
 from app.core.csrf import CSRF_COOKIE
-from app.core.rate_limit import limit
+from app.core.rate_limit import FailureLimit, limit
 from app.core.security import (
     decode_token,
     encode_token,
@@ -50,6 +51,9 @@ GOOGLE_STATE_LIFETIME = timedelta(minutes=10)
 GOOGLE_COOKIE = "google_oauth"
 GOOGLE_COOKIE_PATH = "/api/v1/auth/google"
 ACCEPTED = {"detail": "accepted"}
+# Неудачные входы на один email (с любых адресов); успех счётчик обнуляет.
+LOGIN_FAILURES = 10
+LOGIN_FAILURE_WINDOW = 15 * 60
 
 
 def _secret(settings: AppSettings) -> str:
@@ -78,9 +82,26 @@ def _login(response: Response, db: DbSession, settings: AppSettings, user: User)
     return profile(user)
 
 
+def _token_user(db: DbSession, payload: dict[str, Any] | None) -> User | None:
+    try:
+        return db.get(User, int(payload["sub"])) if payload else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _login_failures(request: Request, email: str) -> FailureLimit:
+    return FailureLimit(request, "login", email, LOGIN_FAILURES, LOGIN_FAILURE_WINDOW)
+
+
 def _verify_link(settings: AppSettings, user: User) -> str:
+    # Отпечаток пароля: после смены или сброса пароля непогашенная ссылка не входит.
     token = encode_token(
-        _secret(settings), "verify-email", VERIFY_LIFETIME, sub=str(user.id), email=user.email
+        _secret(settings),
+        "verify-email",
+        VERIFY_LIFETIME,
+        sub=str(user.id),
+        email=user.email,
+        pwd=password_fingerprint(user.password_hash),
     )
     return f"{settings.frontend_url}/{user.locale}/verify-email?token={quote(token)}"
 
@@ -181,12 +202,20 @@ def verify_email(
 ) -> Profile:
     limit(request, "verify", per_minute=10)
     payload = decode_token(_secret(settings), body.token, "verify-email")
-    user = db.get(User, int(payload["sub"])) if payload else None
-    # Email сменился после отправки письма — ссылка подтверждала старый адрес.
-    if user is None or user.email != payload.get("email"):
+    user = _token_user(db, payload)
+    # Email сменился после отправки письма — ссылка подтверждала старый адрес;
+    # пароль сменился — ссылку могли переслать или подсмотреть, она больше не входит.
+    if (
+        user is None
+        or payload is None
+        or user.email != payload.get("email")
+        or payload.get("pwd") != password_fingerprint(user.password_hash)
+    ):
         raise HTTPException(status_code=400, detail="invalid_token")
-    if user.email_verified_at is None:
-        user.email_verified_at = datetime.now(UTC)
+    # Ссылка входит только один раз — при подтверждении; дальше вход по паролю.
+    if user.email_verified_at is not None:
+        raise HTTPException(status_code=400, detail="already_verified")
+    user.email_verified_at = datetime.now(UTC)
     return _login(response, db, settings, user)
 
 
@@ -198,11 +227,15 @@ def login(
     db: DbSession,
     settings: AppSettings,
 ) -> Profile:
-    limit(request, "login", key=body.email)
+    limit(request, "login")
+    failures = _login_failures(request, body.email)
+    failures.check()
     user = db.scalar(select(User).where(User.email == body.email))
     if not verify_password(user.password_hash if user else None, body.password):
+        failures.failed()
         raise HTTPException(status_code=401, detail="invalid_credentials")
     assert user is not None and user.password_hash is not None
+    failures.succeeded()
     if user.email_verified_at is None:
         raise HTTPException(status_code=403, detail="email_not_verified")
     if needs_rehash(user.password_hash):
@@ -225,6 +258,9 @@ def refresh(
         if not refresh_token:
             raise sessions.RefreshFailed
         _, tokens = sessions.rotate_session(db, settings, refresh_token)
+    except sessions.RefreshRace:
+        # Другая вкладка только что обновила сессию: её cookie уже у браузера, не стираем.
+        return JSONResponse(status_code=409, content={"detail": "refresh_race"})
     except sessions.RefreshFailed:
         # Негодный refresh-токен — убираем cookie, чтобы клиент не пробовал снова.
         failed = JSONResponse(status_code=401, content={"detail": "not_authenticated"})
@@ -274,19 +310,39 @@ def reset_password(
 ) -> Profile:
     limit(request, "reset")
     payload = decode_token(_secret(settings), body.token, "reset-password")
-    user = db.get(User, int(payload["sub"])) if payload else None
+    user = _token_user(db, payload)
     # Пароль уже сменили (или эта ссылка уже использована) — отпечаток не совпадёт.
-    if user is None or payload.get("pwd") != password_fingerprint(user.password_hash):
+    if (
+        user is None
+        or payload is None
+        or payload.get("pwd") != password_fingerprint(user.password_hash)
+    ):
         raise HTTPException(status_code=400, detail="invalid_token")
     user.password_hash = hash_password(body.password)
     # Ссылка пришла на этот email — значит, адрес подтверждён.
     if user.email_verified_at is None:
         user.email_verified_at = datetime.now(UTC)
     sessions.end_all_sessions(db, user)
+    _login_failures(request, user.email).succeeded()
     return _login(response, db, settings, user)
 
 
 # --- Google ---------------------------------------------------------------------
+
+
+def _drop_google_state(response: Response, settings: AppSettings) -> None:
+    response.delete_cookie(
+        GOOGLE_COOKIE,
+        path=GOOGLE_COOKIE_PATH,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="lax",
+    )
+
+
+def _display_name(name: str | None) -> str | None:
+    """Имя из Google — в пределах колонки (100 символов), без лишних пробелов."""
+    return " ".join((name or "").split())[:100].strip() or None
 
 
 def _safe_next(next_path: str | None, locale: str) -> str:
@@ -346,7 +402,7 @@ def google_callback(
 
     def fail() -> RedirectResponse:
         response = RedirectResponse(f"{settings.frontend_url}/{lang}/login?error=google", 302)
-        response.delete_cookie(GOOGLE_COOKIE, path=GOOGLE_COOKIE_PATH)
+        _drop_google_state(response, settings)
         return response
 
     if not saved or not code or not state or not secrets.compare_digest(state, saved["state"]):
@@ -356,7 +412,7 @@ def google_callback(
         google = request.app.state.google_client.fetch_profile(code, saved["verifier"])
     except GoogleError:
         return fail()
-    if not google.email_verified:
+    if google.email_verified is not True:
         return fail()
 
     account = db.scalar(
@@ -369,7 +425,7 @@ def google_callback(
     else:
         user = db.scalar(select(User).where(User.email == google.email))
         if user is None:
-            user = User(email=google.email, display_name=google.name, locale=lang)
+            user = User(email=google.email, display_name=_display_name(google.name), locale=lang)
             db.add(user)
         elif user.email_verified_at is None:
             # Аккаунт с этим email не подтверждён — его мог создать кто угодно, зная
@@ -381,10 +437,19 @@ def google_callback(
             # К аккаунту уже привязан другой Google-аккаунт.
             return fail()
         user.email_verified_at = user.email_verified_at or datetime.now(UTC)
-        db.flush()
-        db.add(OAuthAccount(user_id=user.id, provider="google", provider_user_id=google.subject))
+        try:
+            db.flush()
+            db.add(
+                OAuthAccount(user_id=user.id, provider="google", provider_user_id=google.subject)
+            )
+            db.flush()
+        except IntegrityError:
+            # Два одновременных возврата из Google для одного адреса: второй — неудача,
+            # первый уже вошёл.
+            db.rollback()
+            return fail()
     response = RedirectResponse(f"{settings.frontend_url}{saved['next']}", status_code=302)
-    response.delete_cookie(GOOGLE_COOKIE, path=GOOGLE_COOKIE_PATH)
+    _drop_google_state(response, settings)
     tokens = sessions.start_session(db, settings, user)
     db.commit()
     sessions.set_auth_cookies(response, settings, tokens)

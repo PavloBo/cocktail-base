@@ -162,6 +162,7 @@ export function mockCatalogApi({
       if (['/auth/register', '/auth/resend-verification', '/auth/forgot-password'].includes(path))
         return json({ detail: 'accepted' }, 202)
       if (path === '/auth/verify-email' || path === '/auth/reset-password') {
+        if (body.token === 'used-token') return json({ detail: 'already_verified' }, 400)
         if (body.token !== 'good-token') return json({ detail: 'invalid_token' }, 400)
         current = { ...USER }
         return json(current)
