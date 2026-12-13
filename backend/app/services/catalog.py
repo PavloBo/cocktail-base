@@ -65,6 +65,9 @@ from app.schemas.recipes import MAX_RECIPES as MAX_OWN_RECIPES
 # relevance — по совпадению с q (без q — как popular).
 CocktailSort = Literal["popular", "name", "newest", "relevance"]
 INGREDIENT_COCKTAILS_LIMIT = 12
+# «Популярные»: сначала просмотры за 30 дней (статистика, этап 12), затем
+# редакционная популярность из админки — пока просмотров нет, порядок прежний.
+POPULAR_ORDER = (Cocktail.views_30d.desc(), Cocktail.popularity.desc(), Cocktail.id)
 
 
 class NotFound(Exception):
@@ -317,9 +320,9 @@ def list_cocktails(
     elif sort == "newest":
         stmt = stmt.order_by(Cocktail.created_at.desc(), Cocktail.id.desc())
     elif sort == "relevance" and scores is not None:
-        stmt = stmt.order_by(scores.c.score.desc(), Cocktail.popularity.desc(), Cocktail.id)
+        stmt = stmt.order_by(scores.c.score.desc(), *POPULAR_ORDER)
     else:
-        stmt = stmt.order_by(Cocktail.popularity.desc(), Cocktail.id)
+        stmt = stmt.order_by(*POPULAR_ORDER)
 
     cocktails = db.scalars(stmt.options(*cocktail_list_options()).offset(offset).limit(limit))
     return [cocktail_summary(c, locale) for c in cocktails], total
@@ -542,9 +545,7 @@ def get_ingredient(
     # фильтром. У своего ингредиента — все свои рецепты (их не больше 100).
     limit = INGREDIENT_COCKTAILS_LIMIT if ingredient.owner_id is None else MAX_OWN_RECIPES
     cocktails = db.scalars(
-        with_ingredient.order_by(
-            Cocktail.owner_id.is_(None), Cocktail.popularity.desc(), Cocktail.id
-        )
+        with_ingredient.order_by(Cocktail.owner_id.is_(None), *POPULAR_ORDER)
         .limit(limit)
         .options(selectinload(Cocktail.translations))
     )

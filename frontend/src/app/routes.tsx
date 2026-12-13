@@ -82,6 +82,7 @@ export const routes: RouteObject[] = [
           { path: 'translations', lazy: admin('TranslationsPage') },
           { path: 'import', lazy: admin('ImportPage') },
           { path: 'users', lazy: admin('UsersPage') },
+          { path: 'analytics', lazy: admin('AnalyticsPage') },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

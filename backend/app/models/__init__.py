@@ -2,6 +2,7 @@
 и обработчики событий (пересчёт Cocktail.is_alcoholic)."""
 
 from app.models import events  # noqa: F401
+from app.models.analytics import AnalyticsDaily, AnalyticsEvent, AnalyticsSalt
 from app.models.catalog import (
     Cocktail,
     CocktailIngredient,
@@ -20,6 +21,9 @@ from app.models.personal import Favorite, RatingNote, ShoppingListItem, UserBarI
 from app.models.user import AuthSession, OAuthAccount, User
 
 __all__ = [
+    "AnalyticsDaily",
+    "AnalyticsEvent",
+    "AnalyticsSalt",
     "Cocktail",
     "CocktailIngredient",
     "CocktailTranslation",

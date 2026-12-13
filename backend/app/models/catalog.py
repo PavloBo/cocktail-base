@@ -258,6 +258,9 @@ class Cocktail(TimestampMixin, Base):
     difficulty: Mapped[int | None] = mapped_column(SmallInteger)
     image_url: Mapped[str | None] = mapped_column(String(500))
     popularity: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Просмотры страницы коктейля за 30 дней (статистика, этап 12); «популярные» —
+    # сначала по ним, затем по редакционной popularity.
+    views_30d: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     owner_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )

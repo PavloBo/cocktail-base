@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
     admin,
+    analytics,
     auth,
     cocktails,
     health,
@@ -22,6 +23,7 @@ from app.api.errors import register_error_handlers
 from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.csrf import CsrfMiddleware
+from app.core.geo import open_country_lookup
 from app.core.rate_limit import RateLimiter
 from app.core.request_log import RequestLogMiddleware, configure_logging
 from app.db.session import create_db_engine, create_session_factory
@@ -57,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # В тестах письма не уходят по SMTP, а складываются в app.state.mailer.outbox.
     app.state.mailer = MemoryMailer() if settings.environment == "test" else SmtpMailer(settings)
     app.state.google_client = GoogleClient(settings)
+    app.state.geo = open_country_lookup(settings.geoip_db_path)
     # Импорт из админки: в тестах — синхронно, чтобы проверить результат сразу.
     app.state.import_job = ImportJob(background=settings.environment != "test")
     register_error_handlers(app)
@@ -82,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     routers += (personal, recipes, admin)
     for router in routers:
         api.include_router(router.router)
+    api.include_router(analytics.router)
+    api.include_router(analytics.admin_router)
     app.include_router(api)
     app.include_router(media.router)
     return app

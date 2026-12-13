@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.api.analytics import count_auth
 from app.api.deps import AppSettings, DbSession, OptionalUser
 from app.core.csrf import CSRF_COOKIE
 from app.core.rate_limit import FailureLimit, limit
@@ -196,6 +197,7 @@ def register(
     background.add_task(
         mailer.send, compose("verify", body.locale, user.email, _verify_link(settings, user))
     )
+    count_auth(request, db, user, "signup", "email")
     return ACCEPTED
 
 
@@ -263,7 +265,9 @@ def login(
         raise HTTPException(status_code=403, detail="email_not_verified")
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
-    return _login(request, response, db, settings, user)
+    profile_out = _login(request, response, db, settings, user)
+    count_auth(request, db, user, "login", "email")
+    return profile_out
 
 
 @router.post(
@@ -447,11 +451,13 @@ def google_callback(
             OAuthAccount.provider == "google", OAuthAccount.provider_user_id == google.subject
         )
     )
+    created = False
     if account is not None:
         user = account.user
     else:
         user = db.scalar(select(User).where(User.email == google.email))
         if user is None:
+            created = True
             user = User(email=google.email, display_name=_display_name(google.name), locale=lang)
             db.add(user)
         elif user.email_verified_at is None:
@@ -481,4 +487,5 @@ def google_callback(
     tokens = sessions.start_session(db, settings, user)
     db.commit()
     sessions.set_auth_cookies(response, settings, tokens)
+    count_auth(request, db, user, "signup" if created else "login", "google")
     return response

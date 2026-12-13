@@ -83,7 +83,8 @@
     "sourceNote": "Photos are loaded from TheCocktailDB servers.",
     "privacyTitle": "Privacy",
     "privacyText": "The site uses no advertising or analytics cookies and no third-party trackers. Your settings (language, theme, age confirmation) are stored only in your browser.",
-    "privacyStats": "Visit statistics, once added, will be anonymous: page views, search queries and the filters used, with no cookies and no stored IP addresses. A visitor will be identified by an anonymous ID that changes every day. If your browser sends Do Not Track or Global Privacy Control, no statistics will be collected."
+    "privacyStats": "Visit statistics are anonymous: we count page views, search queries, the filters used, bar additions and matches, and roughly the device, browser, system and country. No cookies are used for this, IP addresses aren't stored, and events aren't linked to accounts. A visitor is identified by an anonymous ID that changes every day. If your browser sends Do Not Track or Global Privacy Control, no statistics are collected.",
+    "privacyStorage": "Detailed events are kept for 180 days; after that only daily totals remain."
   },
   "notFound": {
     "title": "Page not found",
@@ -474,7 +475,8 @@
       "substitutions": "Substitutions",
       "translations": "Translations",
       "import": "Import",
-      "users": "Users"
+      "users": "Users",
+      "analytics": "Statistics"
     },
     "errors": {
       "slug_taken": "This slug is already taken.",
@@ -621,6 +623,74 @@
       "confirmRevoke": "Revoke administrator rights from {{email}}?",
       "confirm": "Yes"
     },
-    "removeTranslation": "Remove translation"
+    "removeTranslation": "Remove translation",
+    "analytics": {
+      "intro": "Our own statistics with no cookies or third-party services: events go to our database, IPs aren't stored. Days are in UTC. Administrators, bots and browsers with Do Not Track aren't counted.",
+      "period": "Period",
+      "today": "Today",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "custom": "Custom",
+      "from": "From",
+      "to": "To",
+      "export": "Download CSV",
+      "badPeriod": "The start of the period is after its end.",
+      "visitors": "Visitors",
+      "pageviews": "Page views",
+      "perVisitor": "Views per visitor",
+      "matches": "Matches / empty",
+      "matchesHint": "Empty: nothing found, even with 1–2 missing.",
+      "visitorsHint": "A visitor is an anonymous ID that changes every day, so visitors for a period are the sum of daily visitors.",
+      "visitorsByDay": "Visitors by day",
+      "pageviewsByDay": "Page views by day",
+      "table": "As a table",
+      "noData": "No data",
+      "pages": "Pages",
+      "cocktails": "Cocktails",
+      "ingredients": "Ingredients",
+      "searches": "Search queries",
+      "emptySearches": "Searches with no results",
+      "emptySearchesHint": "Hints at what to add to the catalog.",
+      "filters": "Catalog filters",
+      "barIngredients": "Added to bars",
+      "referrers": "Referrers",
+      "locales": "Languages",
+      "devices": "Devices",
+      "browsers": "Browsers",
+      "systems": "OS",
+      "countries": "Countries",
+      "ageGate": "18+ gate",
+      "ageGateHint": "Unique visitors: shown → confirmed or declined.",
+      "signups": "Sign-ups",
+      "logins": "Sign-ins",
+      "values": {
+        "filters": {
+          "alcoholic": "alcohol",
+          "strength": "strength",
+          "tag": "tags",
+          "glass": "glass",
+          "method": "method",
+          "difficulty": "difficulty",
+          "ingredient": "ingredients",
+          "sort": "sorting"
+        },
+        "devices": {
+          "mobile": "phone",
+          "tablet": "tablet",
+          "desktop": "computer"
+        },
+        "age_gate": {
+          "shown": "shown",
+          "confirmed": "confirmed",
+          "declined": "declined"
+        },
+        "method": {
+          "email": "email",
+          "google": "Google"
+        }
+      },
+      "max": "max {{value}}",
+      "day": "Day"
+    }
   }
 }

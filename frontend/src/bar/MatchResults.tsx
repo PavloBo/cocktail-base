@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { track } from '../analytics/track'
 import { useMatch } from '../api/catalog'
 import type { IngredientRef, MatchResult } from '../api/types'
 import { CocktailCard } from '../components/CocktailCard'
@@ -22,12 +23,26 @@ interface Props {
   onChange: (next: { group?: number; page?: number }, options?: { replace?: boolean }) => void
 }
 
+/** Последний посчитанный состав бара — на уровне модуля: возврат на страницу бара не новый подбор. */
+let lastMatch: string | null = null
+
 /** Результаты подбора: группы «можно приготовить» / «не хватает 1» / «не хватает 2». */
 export function MatchResults({ group, page, onChange }: Props) {
   const { t } = useTranslation()
   const bar = useBar()
   const match = useMatch(bar.slugs, { missing: group, page, pageSize: PAGE_SIZE })
   const counts = match.data?.counts ?? [0, 0, 0]
+  // Статистика подбора: один раз на новый состав бара, когда ответ пришёл.
+  const barKey = [...bar.slugs].sort().join(',')
+  const found =
+    match.data && !match.isPlaceholderData
+      ? match.data.counts.reduce((sum, count) => sum + count, 0)
+      : null
+  useEffect(() => {
+    if (found === null || !barKey || lastMatch === barKey) return
+    lastMatch = barKey
+    track({ type: 'match', ingredients: barKey.split(',').length, found })
+  }, [found, barKey])
   const heading = useRef<HTMLHeadingElement>(null)
   // Что добавили кнопкой «+»: карточка с ней уходит в другую группу, поэтому
   // объявляем это и переводим фокус на заголовок результатов.

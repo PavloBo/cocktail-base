@@ -8,6 +8,8 @@
 Без проверки — только запросы, которые ничего не меняют (`POST /match` — подбор:
 POST лишь из-за размера тела). Вошедшему подбор показывает и его рецепты, но чужой
 сайт ответ прочитать не может (CORS), а cookie с него и так не уходят (SameSite).
+`POST /events` — анонимная статистика через sendBeacon, который не умеет слать
+заголовки; подделанное событие ничего не меняет у пользователя, частота ограничена.
 """
 
 import hmac
@@ -17,7 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 CSRF_COOKIE = "csrf_token"
 CSRF_HEADER = b"x-csrf-token"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-EXEMPT_PATHS = {"/api/v1/match"}
+EXEMPT_PATHS = {"/api/v1/match", "/api/v1/events"}
 
 
 def _cookie(scope: Scope, name: str) -> str | None:

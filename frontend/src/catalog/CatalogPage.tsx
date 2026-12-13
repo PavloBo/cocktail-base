@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { AgeGated } from '../age-gate/AgeGated'
 import { useAgeGate } from '../age-gate/context'
+import { useCatalogTracking } from '../analytics/useCatalogTracking'
 import { useCocktails, useIngredients } from '../api/catalog'
 import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { CocktailGrid } from '../components/CocktailCard'
@@ -35,6 +36,10 @@ export function CatalogPage() {
   // «Только алкогольные» без 18+ — заведомо пусто: не спрашиваем, показываем гейт.
   const wantsAlcoholOnly = filters.alcoholic === true && !includeAlcoholic
   const cocktails = useCocktails(filtersToApiParams(filters), { enabled: !wantsAlcoholOnly })
+  useCatalogTracking(
+    filters,
+    cocktails.data && !cocktails.isPlaceholderData ? cocktails.data.total : undefined,
+  )
   // Названия для чипов ингредиентов — одним лёгким запросом списка.
   const chips = useIngredients(
     { slug: filters.ingredients, page_size: 10 },

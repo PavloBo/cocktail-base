@@ -27,6 +27,9 @@ EXPECTED_TABLES = {
     "ratings_notes",
     "shopping_list_items",
     "import_exclusions",
+    "analytics_events",
+    "analytics_daily",
+    "analytics_salts",
 }
 
 

@@ -102,6 +102,8 @@ ENDPOINTS: list[tuple[str, str, Any]] = [
     ("POST", "/import", None),
     ("GET", "/users", None),
     ("PUT", "/users/1/role", {"role": "admin"}),
+    ("GET", "/analytics", None),
+    ("GET", "/analytics/export.csv", None),
 ]
 
 

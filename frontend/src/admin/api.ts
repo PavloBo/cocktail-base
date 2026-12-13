@@ -202,12 +202,12 @@ function useOptions() {
   return { language, viewer: user?.id ?? null }
 }
 
-function useAdminQuery<T>(name: string, path: string, params: QueryParams = {}) {
+function useAdminQuery<T>(name: string, path: string, params: QueryParams = {}, enabled = true) {
   const options = useOptions()
   return useQuery({
     queryKey: ['admin', name, path, params, options.language, options.viewer],
     queryFn: ({ signal }) => apiGet<T>(path, { ...options, params, signal }),
-    enabled: options.viewer != null,
+    enabled: enabled && options.viewer != null,
     placeholderData: keepPreviousData,
   })
 }
@@ -274,6 +274,47 @@ export function useImportStatus() {
     // Пока импорт идёт — спрашиваем, не закончился ли.
     refetchInterval: (query) => (query.state.data?.state === 'running' ? 3000 : false),
   })
+}
+
+export interface AnalyticsRow {
+  value: string
+  count: number
+}
+
+export interface AnalyticsReport {
+  date_from: string
+  date_to: string
+  visitors: number
+  pageviews: number
+  pages_per_visitor: number
+  days: { day: string; visitors: number; pageviews: number }[]
+  pages: AnalyticsRow[]
+  cocktails: AnalyticsRow[]
+  ingredients: AnalyticsRow[]
+  searches: AnalyticsRow[]
+  empty_searches: AnalyticsRow[]
+  filters: AnalyticsRow[]
+  bar_ingredients: AnalyticsRow[]
+  matches: number
+  empty_matches: number
+  referrers: AnalyticsRow[]
+  utm_sources: AnalyticsRow[]
+  utm_mediums: AnalyticsRow[]
+  utm_campaigns: AnalyticsRow[]
+  locales: AnalyticsRow[]
+  devices: AnalyticsRow[]
+  browsers: AnalyticsRow[]
+  systems: AnalyticsRow[]
+  countries: AnalyticsRow[]
+  age_gate: AnalyticsRow[]
+  signups: AnalyticsRow[]
+  logins: AnalyticsRow[]
+}
+
+/** Отчёт статистики за период (даты YYYY-MM-DD по UTC, обе включительно). */
+/** Отчёт за период; неверный период не запрашивается. */
+export function useAnalytics(from: string, to: string, enabled: boolean) {
+  return useAdminQuery<AnalyticsReport>('analytics', '/admin/analytics', { from, to }, enabled)
 }
 
 export function useAdminUsers(q: string, page: number) {

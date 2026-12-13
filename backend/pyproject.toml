@@ -13,6 +13,7 @@ dependencies = [
     "argon2-cffi>=23.1",
     "pyjwt>=2.9",
     "httpx2",
+    "maxminddb>=2.6",
 ]
 
 [project.optional-dependencies]
