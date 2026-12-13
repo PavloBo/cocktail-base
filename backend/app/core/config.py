@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     smtp_port: int = 1025
     mail_from: str = "Drink <no-reply@drink.local>"
 
+    # Машинные черновики переводов RU/UK (этап 11): ключ DeepL API. Ключ бесплатного
+    # тарифа кончается на «:fx» — тогда запросы идут на api-free.deepl.com.
+    deepl_api_key: SecretStr = SecretStr("")
+
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
 
