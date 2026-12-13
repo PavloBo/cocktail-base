@@ -37,7 +37,12 @@ function useCatalogQuery<T>(
   name: string,
   path: string,
   params: QueryParams = {},
-  { enabled = true, keepPrevious = false, perViewer = false } = {},
+  {
+    enabled = true,
+    keepPrevious = false,
+    perViewer = false,
+    staleTime = undefined as number | undefined,
+  } = {},
 ) {
   const language = useLanguage()
   const { includeAlcoholic } = useAgeGate()
@@ -56,8 +61,12 @@ function useCatalogQuery<T>(
       }),
     enabled: enabled && (!perViewer || viewer.ready),
     placeholderData: keepPrevious ? keepPreviousData : undefined,
+    staleTime,
   })
 }
+
+/** Справочники меняются только из админки: не перезапрашивать их на каждой странице. */
+const REFERENCE = { staleTime: 10 * 60_000 }
 
 export interface CocktailListParams {
   q?: string
@@ -132,19 +141,19 @@ export function useSearch(q: string) {
 }
 
 export function useTags() {
-  return useCatalogQuery<Tag[]>('tags', '/tags')
+  return useCatalogQuery<Tag[]>('tags', '/tags', {}, REFERENCE)
 }
 
 export function useGlasses() {
-  return useCatalogQuery<ReferenceItem[]>('glasses', '/glasses')
+  return useCatalogQuery<ReferenceItem[]>('glasses', '/glasses', {}, REFERENCE)
 }
 
 export function useMethods() {
-  return useCatalogQuery<ReferenceItem[]>('methods', '/methods')
+  return useCatalogQuery<ReferenceItem[]>('methods', '/methods', {}, REFERENCE)
 }
 
 export function useCategories() {
-  return useCatalogQuery<Category[]>('categories', '/ingredient-categories')
+  return useCatalogQuery<Category[]>('categories', '/ingredient-categories', {}, REFERENCE)
 }
 
 export interface MatchPage extends Page<MatchResult> {

@@ -38,12 +38,12 @@ describe('маршруты и язык', () => {
     const { router } = renderApp('/ru/about')
     expect(screen.getByRole('heading', { level: 1, name: 'О сайте' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('link', { name: 'English' }))
+    await user.click(screen.getByRole('link', { name: 'EN English' }))
     expect(router.state.location.pathname).toBe('/en/about')
     expect(await screen.findByRole('heading', { level: 1, name: 'About' })).toBeInTheDocument()
     expect(document.documentElement.lang).toBe('en')
     expect(localStorage.getItem(STORAGE_KEYS.language)).toBe('en')
-    expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('link', { name: 'EN English' })).toHaveAttribute('aria-current', 'true')
   })
 
   it('неизвестная страница — 404 внутри раскладки', () => {
@@ -74,11 +74,11 @@ describe('маршруты и язык', () => {
 
   it('переключатель языка сохраняет якорь', () => {
     renderApp('/ru/about#privacy')
-    expect(screen.getByRole('link', { name: 'Українська' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'UA Українська' })).toHaveAttribute(
       'href',
       '/uk/about#privacy',
     )
-    expect(screen.getByRole('link', { name: 'Українська' })).toHaveTextContent('UA')
+    expect(screen.getByRole('link', { name: 'UA Українська' })).toHaveTextContent('UA')
   })
 
   it('поиск из шапки ведёт в каталог с запросом', async () => {

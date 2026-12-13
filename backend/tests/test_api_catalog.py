@@ -630,3 +630,47 @@ def test_ingredient_list_text_and_basic_filters(api: TestClient) -> None:
     many = [f"slug-{n}" for n in range(100)]
     assert get(api, "/ingredients", slug=many)["total"] == 0
     assert api.get(API + "/ingredients", params={"slug": [*many, "x"]}).status_code == 422
+
+
+# --- Заголовки и границы (этап 13) -----------------------------------------------
+
+
+def test_error_responses_carry_language_headers(api: TestClient) -> None:
+    for path, status in (("/cocktails/no-such-drink", 404), ("/cocktails/negroni", 451)):
+        response = api.get(API + path, headers={"Accept-Language": "uk-UA"})
+        assert response.status_code == status
+        assert response.headers["content-language"] == "uk"
+        assert "Accept-Language" in response.headers["vary"]
+
+
+def test_every_response_has_nosniff(api: TestClient) -> None:
+    for path in ("/health", "/cocktails", "/cocktails/no-such-drink"):
+        assert api.get(API + path).headers["x-content-type-options"] == "nosniff"
+
+
+def test_reference_lists_are_cacheable(api: TestClient) -> None:
+    for path in ("/tags", "/glasses", "/methods", "/ingredient-categories"):
+        response = api.get(API + path)
+        assert response.headers["cache-control"] == "public, max-age=300", path
+        assert "Accept-Language" in response.headers["vary"]
+    # Списки коктейлей зависят от правок и гейта — не кешируются как справочник.
+    assert "cache-control" not in api.get(API + "/cocktails").headers
+
+
+def test_abv_range_must_be_ordered(api: TestClient) -> None:
+    response = api.get(API + "/cocktails", params={"abv_min": 30, "abv_max": 10})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_abv_range"}
+    assert api.get(API + "/cocktails", params={"abv_min": 10, "abv_max": 10}).status_code == 200
+
+
+def test_override_false_makes_cocktail_non_alcoholic(db: Session, db_client: TestClient) -> None:
+    """Ручной флаг важнее состава: с ромом в рецепте коктейль виден без 18+."""
+    rum = make_ingredient(db, "light-rum", is_alcoholic=True)
+    cocktail = make_cocktail(db, "rum-flavoured-tea", [rum])
+    cocktail.is_alcoholic_override = False
+    db.flush()
+    db.refresh(cocktail)
+    assert cocktail.is_alcoholic is False
+    assert "rum-flavoured-tea" in all_cocktail_slugs(db_client)
+    assert get(db_client, "/cocktails/rum-flavoured-tea")["is_alcoholic"] is False

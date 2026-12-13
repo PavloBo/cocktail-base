@@ -8,7 +8,7 @@ import type { CocktailDetail } from '../api/types'
 import { useBar } from '../bar/useBar'
 import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { CocktailGrid } from '../components/CocktailCard'
-import { Loading, LoadError } from '../components/QueryState'
+import { CardsSkeleton, LoadError } from '../components/QueryState'
 import { SearchBox } from '../components/SearchBox'
 import { localePath, useLanguage } from '../i18n/useLanguage'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
@@ -123,7 +123,7 @@ function Collection({
         </Link>
       </div>
       {query.isPending ? (
-        <Loading />
+        <CardsSkeleton count={4} />
       ) : query.isError ? (
         <LoadError onRetry={() => void query.refetch()} />
       ) : (
@@ -164,7 +164,7 @@ function FromMyBar() {
         </Link>
       </div>
       {match.isPending ? (
-        <Loading />
+        <CardsSkeleton count={4} />
       ) : match.isError ? (
         <LoadError onRetry={() => void match.refetch()} />
       ) : match.data.items.length === 0 ? (

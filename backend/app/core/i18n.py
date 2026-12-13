@@ -13,7 +13,9 @@ class HasLocale(Protocol):
 def parse_accept_language(header: str | None) -> str | None:
     """Первый поддерживаемый язык из Accept-Language с учётом веса q.
 
-    "uk-UA,uk;q=0.9,en;q=0.5" → "uk"; неподдерживаемые и q=0 пропускаются.
+    "uk-UA,uk;q=0.9,en;q=0.5" → "uk"; неподдерживаемые и q=0 пропускаются. Регион
+    бывает и через подчёркивание ("uk_UA"); q больше 1 по стандарту не бывает —
+    считается как 1, чтобы такой язык не перебивал остальные.
     """
     if not header:
         return None
@@ -25,10 +27,10 @@ def parse_accept_language(header: str | None) -> str | None:
             key, _, value = param.strip().partition("=")
             if key == "q":
                 try:
-                    weight = float(value)
+                    weight = min(float(value), 1.0)
                 except ValueError:
                     weight = 0.0
-        language = tag.strip().lower().split("-")[0]
+        language = tag.strip().lower().replace("_", "-").split("-")[0]
         if language in LOCALES and weight > 0:
             candidates.append((-weight, position, language))
     return min(candidates)[2] if candidates else None

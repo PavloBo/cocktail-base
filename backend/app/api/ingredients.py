@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import AfterValidator
 
 from app.api.deps import (
@@ -16,6 +16,7 @@ from app.api.deps import (
     slug_list,
 )
 from app.api.errors import AGE_GATE_RESPONSE
+from app.api.reference import REFERENCE_CACHE
 from app.core.constants import MAX_BAR_SIZE
 from app.schemas.catalog import CategoryOut, IngredientDetail, IngredientSummary, Page
 from app.services import catalog
@@ -87,5 +88,6 @@ def get_ingredient(
 
 
 @router.get("/ingredient-categories", response_model=list[CategoryOut])
-def list_categories(db: DbSession, locale: Locale) -> list[CategoryOut]:
+def list_categories(db: DbSession, locale: Locale, response: Response) -> list[CategoryOut]:
+    response.headers["Cache-Control"] = REFERENCE_CACHE
     return catalog.list_categories(db, locale=locale)

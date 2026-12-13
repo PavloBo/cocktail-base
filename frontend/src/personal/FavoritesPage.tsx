@@ -5,7 +5,7 @@ import { useSession } from '../auth/session'
 import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { CocktailGrid } from '../components/CocktailCard'
 import { Pagination } from '../components/Pagination'
-import { Loading, LoadError } from '../components/QueryState'
+import { CardsSkeleton, Loading, LoadError } from '../components/QueryState'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useFavorites } from './api'
 import { NeedLogin } from './NeedLogin'
@@ -34,7 +34,7 @@ export function FavoritesPage() {
     <div className="flex flex-col gap-6">
       {title}
       {favorites.isPending ? (
-        <Loading />
+        <CardsSkeleton />
       ) : favorites.isError ? (
         <LoadError onRetry={() => void favorites.refetch()} />
       ) : (

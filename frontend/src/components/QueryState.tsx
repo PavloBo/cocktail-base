@@ -9,6 +9,36 @@ export function Loading() {
   )
 }
 
+/**
+ * Скелетон сетки карточек на время загрузки: место под результаты занято сразу,
+ * и страница не прыгает, когда они приходят. Для чтения с экрана — «Загрузка…».
+ */
+export function CardsSkeleton({ count = 8 }: { count?: number }) {
+  const { t } = useTranslation()
+  return (
+    <div role="status">
+      <span className="sr-only">{t('common.loading')}</span>
+      <ul
+        aria-hidden="true"
+        className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
+      >
+        {Array.from({ length: count }, (_, index) => (
+          <li
+            key={index}
+            className="overflow-hidden rounded-2xl border border-border bg-surface motion-safe:animate-pulse"
+          >
+            <div className="aspect-square w-full bg-border/40" />
+            <div className="flex flex-col gap-2 p-3">
+              <div className="h-4 w-3/4 rounded bg-border/60" />
+              <div className="h-3 w-1/2 rounded bg-border/40" />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function LoadError({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation()
   return (

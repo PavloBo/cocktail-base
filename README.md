@@ -111,6 +111,16 @@ cd backend; .venv\Scripts\python -m pytest; .venv\Scripts\ruff check .; .venv\Sc
 cd frontend; npm run lint; npm run format:check; npm test; npm run build
 ```
 
+### E2E (Playwright)
+
+Ключевые сценарии в настоящем браузере: гейт 18+, поиск и фильтры, подбор, регистрация по письму и вход, список покупок, свои рецепты, доступ к админке, а также проверка доступности (axe, WCAG AA, светлая и тёмная темы), ширина 360px и клавиатура.
+
+```powershell
+cd frontend; npm run e2e
+```
+
+Нужны запущенные `docker compose` (PostgreSQL и MailHog — письма читаются из него) и установленный бэкенд (`backend\.venv`). Playwright сам поднимает стенд: `backend/scripts/e2e_server.py` пересоздаёт базу `drink_e2e` с сидом и запускает бэкенд на порту 8001, Vite — на 5174; рабочие серверы (8000/5173) и база `drink` не задействуются. Браузер — установленный Microsoft Edge; без него: `npx playwright install chromium` и `$env:E2E_CHANNEL='chromium'` перед запуском. Отчёт об упавших сценариях — `npx playwright show-trace` по пути из вывода.
+
 ## Структура
 
 ```
