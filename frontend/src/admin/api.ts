@@ -276,6 +276,46 @@ export function useImportStatus() {
   })
 }
 
+export interface AnalyticsRow {
+  value: string
+  count: number
+}
+
+export interface AnalyticsReport {
+  date_from: string
+  date_to: string
+  visitors: number
+  pageviews: number
+  pages_per_visitor: number
+  days: { day: string; visitors: number; pageviews: number }[]
+  pages: AnalyticsRow[]
+  cocktails: AnalyticsRow[]
+  ingredients: AnalyticsRow[]
+  searches: AnalyticsRow[]
+  empty_searches: AnalyticsRow[]
+  filters: AnalyticsRow[]
+  bar_ingredients: AnalyticsRow[]
+  matches: number
+  empty_matches: number
+  referrers: AnalyticsRow[]
+  utm_sources: AnalyticsRow[]
+  utm_mediums: AnalyticsRow[]
+  utm_campaigns: AnalyticsRow[]
+  locales: AnalyticsRow[]
+  devices: AnalyticsRow[]
+  browsers: AnalyticsRow[]
+  systems: AnalyticsRow[]
+  countries: AnalyticsRow[]
+  age_gate: AnalyticsRow[]
+  signups: AnalyticsRow[]
+  logins: AnalyticsRow[]
+}
+
+/** Отчёт статистики за период (даты YYYY-MM-DD по UTC, обе включительно). */
+export function useAnalytics(from: string, to: string) {
+  return useAdminQuery<AnalyticsReport>('analytics', '/admin/analytics', { from, to })
+}
+
 export function useAdminUsers(q: string, page: number) {
   return useAdminQuery<Page<AdminUser>>('users', '/admin/users', { q: q || undefined, page })
 }

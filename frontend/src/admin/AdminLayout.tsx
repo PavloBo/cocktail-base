@@ -14,6 +14,7 @@ const SECTIONS = [
   'translations',
   'import',
   'users',
+  'analytics',
 ] as const
 
 /**

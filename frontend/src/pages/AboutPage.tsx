@@ -35,6 +35,7 @@ export function AboutPage() {
         <h2>{t('about.privacyTitle')}</h2>
         <p>{t('about.privacyText')}</p>
         <p>{t('about.privacyStats')}</p>
+        <p>{t('about.privacyStorage')}</p>
       </section>
     </article>
   )

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { track } from '../analytics/track'
 import { STORAGE_KEYS } from '../lib/storage'
 import {
   forgetAccountAgeConfirmation,
@@ -22,7 +23,16 @@ export function AgeGateProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
+  // Воронка гейта для статистики: показ → подтверждение или отказ.
+  const shown = useRef(false)
+  useEffect(() => {
+    // Ref — от двойного запуска эффекта в StrictMode: показ считается один раз.
+    if (isPromptOpen && !shown.current) track({ type: 'age_gate', action: 'shown' })
+    shown.current = isPromptOpen
+  }, [isPromptOpen])
+
   const answer = useCallback((next: AgeGateStatus) => {
+    if (next === 'confirmed' || next === 'declined') track({ type: 'age_gate', action: next })
     saveAgeGateStatus(next)
     setStatus(next)
     setPromptOpen(false)

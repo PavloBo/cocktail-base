@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     # тарифа кончается на «:fx» — тогда запросы идут на api-free.deepl.com.
     deepl_api_key: SecretStr = SecretStr("")
 
+    # Статистика (этап 12): путь к офлайн-базе DB-IP Lite «IP to Country» (MMDB).
+    # Пусто — страна посетителя не определяется.
+    geoip_db_path: str = ""
+
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
 

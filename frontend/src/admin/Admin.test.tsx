@@ -144,6 +144,47 @@ function mockAdminApi({ slugTaken = false } = {}) {
     if (path === '/admin/import')
       return json({ state: importState, started_at: null, finished_at: null, summary: null })
     if (path === '/admin/users') return json({ items: users, total: 2, page: 1, page_size: 50 })
+    if (path === '/admin/analytics') {
+      const empty: never[] = []
+      return json({
+        date_from: url.searchParams.get('from'),
+        date_to: url.searchParams.get('to'),
+        visitors: 12,
+        pageviews: 30,
+        pages_per_visitor: 2.5,
+        days: [
+          { day: '2026-12-09', visitors: 5, pageviews: 10 },
+          { day: '2026-12-10', visitors: 7, pageviews: 20 },
+        ],
+        pages: [{ value: '/cocktails/mojito', count: 9 }],
+        cocktails: [{ value: 'mojito', count: 9 }],
+        ingredients: empty,
+        searches: [{ value: 'мохито', count: 4 }],
+        empty_searches: [{ value: 'негрони', count: 2 }],
+        filters: [{ value: 'strength', count: 3 }],
+        bar_ingredients: empty,
+        matches: 6,
+        empty_matches: 1,
+        referrers: empty,
+        utm_sources: empty,
+        utm_mediums: empty,
+        utm_campaigns: empty,
+        locales: empty,
+        devices: [
+          { value: 'mobile', count: 8 },
+          { value: 'desktop', count: 4 },
+        ],
+        browsers: empty,
+        systems: empty,
+        countries: empty,
+        age_gate: [
+          { value: 'shown', count: 5 },
+          { value: 'confirmed', count: 4 },
+        ],
+        signups: empty,
+        logins: [{ value: 'google', count: 1 }],
+      })
+    }
     if (path === '/admin/users/2/role') {
       users[1].role = JSON.parse(String(init?.body)).role
       return json(users[1])
@@ -311,5 +352,37 @@ describe('админка', () => {
     await waitFor(() => expect(calls(fetchMock, '/admin/users/2/role', 'PUT')).toHaveLength(1))
     const [, init] = calls(fetchMock, '/admin/users/2/role', 'PUT')[0]
     expect(JSON.parse(String(init?.body))).toEqual({ role: 'admin' })
+  })
+
+  it('статистика: сводка, топы словами, период и экспорт', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockAdminApi()
+    renderApp('/ru/admin/analytics')
+    expect(await screen.findByRole('heading', { name: 'Статистика' })).toBeInTheDocument()
+    expect(await screen.findByText('Поиск без результатов')).toBeInTheDocument()
+    expect(screen.getByText('негрони')).toBeInTheDocument()
+    expect(screen.getByText('телефон')).toBeInTheDocument() // mobile — словами
+    expect(screen.getByText('крепость')).toBeInTheDocument()
+    expect(screen.getByText('подтверждён')).toBeInTheDocument()
+    expect(screen.getByText('2,5')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Посетители по дням' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '7 дней' }))
+    await waitFor(() => {
+      const last = calls(fetchMock, '/admin/analytics', 'GET').at(-1)!
+      const url = new URL(String(last[0]), 'http://localhost')
+      const from = new Date(`${url.searchParams.get('from')}T00:00:00Z`)
+      const to = new Date(`${url.searchParams.get('to')}T00:00:00Z`)
+      expect((to.getTime() - from.getTime()) / 86_400_000).toBe(6)
+    })
+    expect(screen.getByRole('link', { name: 'Скачать CSV' }).getAttribute('href')).toMatch(
+      /^\/api\/v1\/admin\/analytics\/export\.csv\?from=\d{4}-\d{2}-\d{2}&to=/,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Свой период' }))
+    const from = screen.getByLabelText('С')
+    await user.clear(from)
+    await user.type(from, '2030-01-01')
+    expect(await screen.findByText('Начало периода позже конца.')).toBeInTheDocument()
   })
 })

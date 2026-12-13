@@ -5,6 +5,9 @@
 - `translate [--locale ru|uk] [--entity …] [--limit N] [--max-characters N] [--dry-run]`
   — машинные черновики RU/UK через DeepL для записей без перевода (этап 11).
 - `translation-report` — доля переведённых и проверенных записей по языкам.
+- `analytics-rollup` — ночная задача статистики (этап 12): свернуть прошедшие дни в
+  агрегаты, удалить сырые события старше 180 дней и старые соли, пересчитать
+  просмотры коктейлей за 30 дней.
 """
 
 import argparse
@@ -17,6 +20,7 @@ from app.core.config import get_settings
 from app.db.session import create_db_engine
 from app.models import User
 from app.services.admin_jobs import import_locked
+from app.services.analytics import rollup
 from app.translation.deepl import DeepLTranslator, TranslationError
 from app.translation.drafts import (
     DEFAULT_ENTITIES,
@@ -59,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     translate.add_argument("--dry-run", action="store_true", help="only count, send nothing")
     commands.add_parser("translation-report", help="share of translated records by locale")
+    commands.add_parser(
+        "analytics-rollup", help="nightly: aggregate past days, purge old events, update views"
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -72,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{args.email} is now an admin")
             elif args.command == "translate":
                 return run_translate(session, settings.deepl_api_key.get_secret_value(), args)
+            elif args.command == "analytics-rollup":
+                print(rollup(session).summary())
             else:
                 print(format_coverage(coverage(session)))
     finally:

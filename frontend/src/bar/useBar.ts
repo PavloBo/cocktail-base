@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
+import { track } from '../analytics/track'
 import { apiGet, apiSend } from '../api/client'
 import { useSession } from '../auth/session'
 import type { Language } from '../i18n/languages'
@@ -22,7 +23,27 @@ export function useBar(): Bar {
   const user = session.data?.user ?? null
   const guest = useGuestBar()
   const server = useServerBar(user !== null)
-  return user ? server : guest
+  return useTrackedAdds(user ? server : guest)
+}
+
+/** Статистика: какие ингредиенты добавляют в бары (только новые, не восстановление). */
+function useTrackedAdds(bar: Bar): Bar {
+  return useMemo(() => {
+    const counted = (slug: string) => {
+      if (!bar.has(slug) && !bar.isFull) track({ type: 'bar_add', ingredient: slug })
+    }
+    return {
+      ...bar,
+      add: (slug: string) => {
+        counted(slug)
+        bar.add(slug)
+      },
+      toggle: (slug: string) => {
+        counted(slug)
+        bar.toggle(slug)
+      },
+    }
+  }, [bar])
 }
 
 function useServerBar(enabled: boolean): Bar {
