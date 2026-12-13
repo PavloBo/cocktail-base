@@ -16,8 +16,10 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import create_db_engine
 from app.models import User
+from app.services.admin_jobs import import_locked
 from app.translation.deepl import DeepLTranslator, TranslationError
 from app.translation.drafts import (
+    DEFAULT_ENTITIES,
     DRAFT_LOCALES,
     ENTITIES,
     coverage,
@@ -45,9 +47,16 @@ def main(argv: list[str] | None = None) -> int:
         "translate", help="machine-translate missing RU/UK content with DeepL (drafts)"
     )
     translate.add_argument("--locale", action="append", choices=DRAFT_LOCALES)
-    translate.add_argument("--entity", action="append", choices=ENTITIES)
-    translate.add_argument("--limit", type=int, help="records per entity and locale")
-    translate.add_argument("--max-characters", type=int, help="stop before sending more")
+    translate.add_argument(
+        "--entity",
+        action="append",
+        choices=ENTITIES,
+        help="default: cocktail and ingredient; category and tag drafts are final at once",
+    )
+    translate.add_argument("--limit", type=positive_int, help="records per entity and locale")
+    translate.add_argument(
+        "--max-characters", type=positive_int, help="stop before sending more text"
+    )
     translate.add_argument("--dry-run", action="store_true", help="only count, send nothing")
     commands.add_parser("translation-report", help="share of translated records by locale")
     args = parser.parse_args(argv)
@@ -70,9 +79,23 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number <= 0:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got {value!r}")
+    return number
+
+
 def run_translate(session: Session, api_key: str, args: argparse.Namespace) -> int:
     translator = None
     if not args.dry_run:
+        # Пока идёт импорт, контент не меняется (как и правки в админке, этап 10).
+        if import_locked(session):
+            print("An import is running; try again when it finishes.", file=sys.stderr)
+            return 1
         try:
             translator = DeepLTranslator(api_key)
         except TranslationError as error:
@@ -83,7 +106,7 @@ def run_translate(session: Session, api_key: str, args: argparse.Namespace) -> i
             session,
             translator,
             locales=args.locale or DRAFT_LOCALES,
-            entities=args.entity or ENTITIES,
+            entities=args.entity or DEFAULT_ENTITIES,
             limit=args.limit,
             max_characters=args.max_characters,
             dry_run=args.dry_run,
@@ -94,7 +117,8 @@ def run_translate(session: Session, api_key: str, args: argparse.Namespace) -> i
     print(report.summary())
     print()
     print(format_coverage(coverage(session)))
-    return 1 if report.stopped and "limit" not in report.stopped else 0
+    # Упёрлись в заданный лимит символов — это не ошибка; квота и сбои DeepL — ошибка.
+    return 1 if report.stopped_by in ("quota", "error") else 0
 
 
 if __name__ == "__main__":

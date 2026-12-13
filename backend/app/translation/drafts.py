@@ -1,18 +1,22 @@
 """Машинные черновики RU/UK для публичного контента и отчёт о доле переводов.
 
 Черновик создаётся только там, где перевода на язык нет совсем: существующие
-переводы (проверенные и нет) не трогаются. Черновик коктейля и ингредиента
-помечается `is_reviewed = false` — его правят и отмечают в админке. Записи идут
-пачками; каждая пачка фиксируется отдельно, поэтому обрыв (кончилась квота,
-упала сеть) не теряет уже переведённое, а повторный запуск продолжит с места.
+переводы (проверенные и нет) не трогаются, даже если админ сохранил их, пока идёт
+прогон: каждая пачка перечитывается из базы прямо перед отправкой, а вставка идёт
+через `INSERT … ON CONFLICT DO NOTHING`. Черновик коктейля и ингредиента помечается
+`is_reviewed = false` — его правят и отмечают в админке. У категорий и тегов отметки
+проверки нет, поэтому по умолчанию они не переводятся (только явным `--entity`).
+Каждая пачка фиксируется отдельно: обрыв (кончилась квота, упала сеть) не теряет
+уже сохранённое, а повторный запуск продолжит с места.
 """
 
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from sqlalchemy import Select, exists, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
@@ -30,6 +34,8 @@ from app.translation.deepl import QuotaExceeded, TranslationError
 
 DRAFT_LOCALES = ("ru", "uk")
 ENTITIES = ("cocktail", "ingredient", "category", "tag")
+# Категории и теги без явного --entity не переводятся: их черновик сразу окончательный.
+DEFAULT_ENTITIES = ("cocktail", "ingredient")
 GROUP_SIZE = 25
 
 # Контекст для DeepL: сам не переводится и не оплачивается, но помогает с короткими
@@ -72,18 +78,31 @@ KINDS = {
     "tag": Kind(Tag, TagTranslation, "tag_id", False, False),
 }
 
+StopReason = Literal["characters", "quota", "error"]
+
 
 @dataclass
 class DraftReport:
     created: Counter[str] = field(default_factory=Counter)  # "cocktail/ru" → число
-    characters: int = 0
+    characters: int = 0  # текст сохранённых (или, при dry-run, посчитанных) записей
+    sent: int = 0  # реально отправлено в DeepL, включая пачку, оборванную ошибкой
+    skipped: int = 0  # перевод появился во время прогона (например, из админки)
     stopped: str | None = None
+    stopped_by: StopReason | None = None
     dry_run: bool = False
+
+    def stop(self, reason: StopReason, message: str) -> "DraftReport":
+        self.stopped_by, self.stopped = reason, message
+        return self
 
     def summary(self) -> str:
         verb = "would translate" if self.dry_run else "translated"
         lines = [f"{key:16} {verb} {count}" for key, count in sorted(self.created.items())]
         lines.append(f"characters: {self.characters}")
+        if not self.dry_run:
+            lines.append(f"sent to DeepL: {self.sent}")
+        if self.skipped:
+            lines.append(f"skipped (translated meanwhile): {self.skipped}")
         if self.stopped:
             lines.append(f"stopped: {self.stopped}")
         return "\n".join(lines)
@@ -96,21 +115,23 @@ def _translated(kind: Kind, locale: str) -> Any:
     )
 
 
-def _pending(kind: Kind, entity: str, locale: str) -> Select[Any]:
+def _pending(kind: Kind, locale: str) -> Select[Any]:
     """Публичные записи с английским текстом и без перевода на `locale`."""
-    stmt = (
-        select(kind.model)
-        .where(~_translated(kind, locale), _translated(kind, "en"))
-        .options(selectinload(kind.model.translations))
-    )
+    stmt = select(kind.model).where(~_translated(kind, locale), _translated(kind, "en"))
     if kind.owned:
         stmt = stmt.where(is_public(kind.model))
+    return stmt
+
+
+def _pending_query(kind: Kind, entity: str, locale: str, limit: int | None) -> Select[Any]:
+    """id записей, ожидающих перевода, в порядке обработки."""
+    stmt = _pending(kind, locale).with_only_columns(kind.model.id)
     # Сначала то, что чаще видят: популярные коктейли.
     if entity == "cocktail":
         stmt = stmt.order_by(Cocktail.popularity.desc(), Cocktail.id)
     else:
         stmt = stmt.order_by(kind.model.id)
-    return stmt
+    return stmt.limit(limit)
 
 
 def _content(entity: str, source: Any) -> list[str]:
@@ -120,23 +141,46 @@ def _content(entity: str, source: Any) -> list[str]:
     return texts
 
 
+def _size(texts: Sequence[str]) -> int:
+    return sum(len(text) for text in texts)
+
+
+def _fitting(sizes: Sequence[int], max_characters: int | None, used: int) -> int:
+    """Сколько первых записей пачки влезает в остаток лимита."""
+    if max_characters is None:
+        return len(sizes)
+    total = used
+    for count, size in enumerate(sizes):
+        total += size
+        if total > max_characters:
+            return count
+    return len(sizes)
+
+
 def _clip(value: str, column: Any) -> str:
     length = getattr(column.type, "length", None)
     return value[:length] if length else value
 
 
-def _add(entity: str, kind: Kind, record: Any, locale: str, name: str, content: list[str]) -> None:
+def _row(
+    entity: str, kind: Kind, record: Any, locale: str, name: str, content: list[str]
+) -> dict[str, Any]:
     source = record.translations["en"]
-    translation = kind.translation(locale=locale)
-    translation.name = _clip(name.strip() or source.name, kind.translation.__table__.c.name)
+    table = kind.translation.__table__
+    row: dict[str, Any] = {
+        kind.key: record.id,
+        "locale": locale,
+        "name": _clip(name.strip() or source.name, table.c.name),
+    }
     if kind.has_content:
-        description = content.pop(0).strip() if source.description else None
-        translation.description = description or None
-        translation.is_reviewed = False  # машинный черновик: проверяется в админке
+        content = list(content)
+        description = content.pop(0).strip() if source.description else ""
+        row["description"] = description or None
+        row["is_reviewed"] = False  # машинный черновик: проверяется в админке
     if entity == "cocktail":
         steps = [step.strip() for step in content]
-        translation.instructions = [step for step in steps if step]
-    record.translations[locale] = translation
+        row["instructions"] = [step for step in steps if step]
+    return row
 
 
 def draft_translations(
@@ -144,7 +188,7 @@ def draft_translations(
     translator: Translator | None,
     *,
     locales: Sequence[str] = DRAFT_LOCALES,
-    entities: Sequence[str] = ENTITIES,
+    entities: Sequence[str] = DEFAULT_ENTITIES,
     limit: int | None = None,
     max_characters: int | None = None,
     dry_run: bool = False,
@@ -152,54 +196,100 @@ def draft_translations(
     """Перевести недостающее. `dry_run` ничего не отправляет: считает записи и символы.
 
     `limit` — не больше стольких записей на сущность и язык; `max_characters` —
-    остановиться до того, как отправленный текст превысит этот объём.
+    остановиться до того, как отправленный текст превысит этот объём (пачка
+    урезается до того, что влезает).
     """
+    if translator is None and not dry_run:
+        raise ValueError("a translator is required unless dry_run is set")
     report = DraftReport(dry_run=dry_run)
     for entity in entities:
         kind = KINDS[entity]
         for locale in locales:
-            records = list(session.scalars(_pending(kind, entity, locale).limit(limit)))
-            for start in range(0, len(records), GROUP_SIZE):
-                group = records[start : start + GROUP_SIZE]
+            ids = list(session.scalars(_pending_query(kind, entity, locale, limit)))
+            for start in range(0, len(ids), GROUP_SIZE):
+                group_ids = ids[start : start + GROUP_SIZE]
+                # Перечитать пачку: перевод мог появиться (админка) или запись — исчезнуть.
+                group = list(
+                    session.scalars(
+                        _pending(kind, locale)
+                        .where(kind.model.id.in_(group_ids))
+                        .options(selectinload(kind.model.translations))
+                        .order_by(kind.model.id)
+                        .execution_options(populate_existing=True)
+                    )
+                )
+                group.sort(key=lambda record: group_ids.index(record.id))
+                report.skipped += len(group_ids) - len(group)
                 names = [record.translations["en"].name for record in group]
                 contents = [
                     _content(entity, record.translations["en"]) if kind.has_content else []
                     for record in group
                 ]
-                size = sum(len(text) for text in names) + sum(
-                    len(text) for texts in contents for text in texts
+                sizes = [
+                    len(name) + _size(texts) for name, texts in zip(names, contents, strict=True)
+                ]
+                # Пачка урезается до того, что влезает в лимит символов.
+                fits = _fitting(sizes, max_characters, report.characters)
+                stop_after = fits < len(group)
+                if fits == 0 and group:
+                    return report.stop("characters", f"character limit {max_characters} reached")
+                group, names, contents, sizes = (
+                    group[:fits],
+                    names[:fits],
+                    contents[:fits],
+                    sizes[:fits],
                 )
-                if max_characters is not None and report.characters + size > max_characters:
-                    report.stopped = f"character limit {max_characters} reached"
-                    return report
-                if dry_run or translator is None:
-                    report.characters += size
-                    report.created[f"{entity}/{locale}"] += len(group)
+                if not group:
                     continue
-                try:
-                    translated_names = translator.translate(
-                        names, locale, context=NAME_CONTEXT[entity]
+                if dry_run:
+                    report.characters += sum(sizes)
+                    report.created[f"{entity}/{locale}"] += len(group)
+                else:
+                    assert translator is not None
+                    before = translator.characters
+                    try:
+                        translated_names = translator.translate(
+                            names, locale, context=NAME_CONTEXT[entity]
+                        )
+                        flat = [text for texts in contents for text in texts]
+                        translated_flat = (
+                            translator.translate(flat, locale, context=CONTENT_CONTEXT[entity])
+                            if flat
+                            else []
+                        )
+                    except QuotaExceeded:
+                        report.sent += translator.characters - before
+                        session.rollback()
+                        return report.stop("quota", "DeepL character quota exceeded")
+                    except TranslationError as error:
+                        report.sent += translator.characters - before
+                        session.rollback()
+                        return report.stop("error", str(error))
+                    report.sent += translator.characters - before
+                    rows = []
+                    position = 0
+                    for record, name, texts in zip(group, translated_names, contents, strict=True):
+                        part = translated_flat[position : position + len(texts)]
+                        position += len(texts)
+                        rows.append(_row(entity, kind, record, locale, name, part))
+                    table = kind.translation.__table__
+                    inserted = session.execute(
+                        insert(table)
+                        .values(rows)
+                        .on_conflict_do_nothing(index_elements=[kind.key, "locale"])
+                        .returning(table.c[kind.key])
+                    ).all()
+                    session.commit()
+                    saved = {row[0] for row in inserted}
+                    report.skipped += len(rows) - len(saved)
+                    report.characters += sum(
+                        size
+                        for record, size in zip(group, sizes, strict=True)
+                        if record.id in saved
                     )
-                    flat = [text for texts in contents for text in texts]
-                    translated_flat = (
-                        translator.translate(flat, locale, context=CONTENT_CONTEXT[entity])
-                        if flat
-                        else []
-                    )
-                except QuotaExceeded:
-                    report.stopped = "DeepL character quota exceeded"
-                    return report
-                except TranslationError as error:
-                    report.stopped = str(error)
-                    return report
-                position = 0
-                for record, name, texts in zip(group, translated_names, contents, strict=True):
-                    part = translated_flat[position : position + len(texts)]
-                    position += len(texts)
-                    _add(entity, kind, record, locale, name, list(part))
-                session.commit()
-                report.characters += size
-                report.created[f"{entity}/{locale}"] += len(group)
+                    report.created[f"{entity}/{locale}"] += len(saved)
+                if stop_after:
+                    return report.stop("characters", f"character limit {max_characters} reached")
     return report
 
 
