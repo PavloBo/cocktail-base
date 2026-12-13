@@ -60,6 +60,7 @@ from app.schemas.catalog import (
     SubstituteOut,
     TagOut,
 )
+from app.schemas.recipes import MAX_RECIPES as MAX_OWN_RECIPES
 
 # relevance — по совпадению с q (без q — как popular).
 CocktailSort = Literal["popular", "name", "newest", "relevance"]
@@ -536,11 +537,15 @@ def get_ingredient(
         else with_ingredient
     )
     total = db.scalar(select(func.count()).select_from(counted.subquery())) or 0
-    # Карточка показывает только самые популярные (свои рецепты — тоже); полный
-    # список публичных — каталог с фильтром.
+    # Карточка показывает свои рецепты (первыми — иначе среди популярных их не
+    # найти), затем самые популярные; полный список публичных — каталог с
+    # фильтром. У своего ингредиента — все свои рецепты (их не больше 100).
+    limit = INGREDIENT_COCKTAILS_LIMIT if ingredient.owner_id is None else MAX_OWN_RECIPES
     cocktails = db.scalars(
-        with_ingredient.order_by(Cocktail.popularity.desc(), Cocktail.id)
-        .limit(INGREDIENT_COCKTAILS_LIMIT)
+        with_ingredient.order_by(
+            Cocktail.owner_id.is_(None), Cocktail.popularity.desc(), Cocktail.id
+        )
+        .limit(limit)
         .options(selectinload(Cocktail.translations))
     )
     description, description_fallback = pick_field(ingredient.translations, locale, "description")

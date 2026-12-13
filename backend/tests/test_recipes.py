@@ -273,8 +273,40 @@ def test_viewer_header_detects_expired_session(
         response = request()
         assert response.status_code == 401 and response.json()["detail"] == "session_expired"
     # Без заголовка — обычный гость.
+    db_client.headers.pop("X-Viewer")
     guest = db_client.get(API + f"/cocktails/{slug}")
     assert guest.status_code == 404 and "Cache-Control" not in guest.headers
+
+
+def test_private_records_need_viewer_header(
+    db_client: TestClient, db: Session, basics: dict
+) -> None:
+    signed_in(db_client, db)
+    slug = create(db_client).json()["slug"]
+    own = own_ingredient(db_client).json()["slug"]
+    # Cookie жива, но клиент не сказал, кто он: ответ гостя, который клиент
+    # и закеширует как гостевой — своих записей в нём нет.
+    db_client.headers.pop("X-Viewer")
+    assert db_client.get(API + f"/cocktails/{slug}").status_code == 404
+    assert db_client.get(API + f"/ingredients/{own}").status_code == 404
+    listed = db_client.get(API + "/ingredients").json()["items"]
+    assert own not in {item["slug"] for item in listed}
+    # Личные данные /me/* — тоже не для общих кешей.
+    assert db_client.get(API + "/me/recipes").headers["Cache-Control"] == "private, no-store"
+
+
+def test_own_recipes_come_first_on_ingredient_card(
+    db_client: TestClient, db: Session, basics: dict
+) -> None:
+    for number in range(13):
+        cocktail = make_cocktail(db, f"public-{number}", ingredients=[basics["lime"]])
+        cocktail.popularity = 100 + number
+    db.commit()
+    signed_in(db_client, db)
+    slug = create(db_client).json()["slug"]
+    card = db_client.get(API + "/ingredients/lime").json()
+    assert card["cocktail_count"] == 13
+    assert card["cocktails"][0]["slug"] == slug
 
 
 def test_public_ingredient_counts_public_cocktails(

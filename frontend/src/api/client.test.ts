@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiGet, buildUrl } from './client'
+import { ApiError, apiGet, buildUrl, onSessionLost, onViewerChanged } from './client'
 import { shouldRetry } from './queryClient'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -53,6 +53,48 @@ describe('API-клиент', () => {
     expect(sent[0].headers['X-Viewer']).toBe('7')
     expect(sent[1].url).toBe('/api/v1/auth/refresh')
     expect(sent[2].headers['X-Viewer']).toBe('7')
+  })
+
+  it('refresh: сеть не ответила — не выходим; отказал — выходим; другой пользователь — спросить', async () => {
+    document.cookie = 'csrf_token=csrf; path=/'
+    const lost = vi.fn()
+    const changed = vi.fn()
+    const offLost = onSessionLost(lost)
+    const offChanged = onViewerChanged(changed)
+    const expired = () =>
+      new Response(JSON.stringify({ detail: 'session_expired' }), { status: 401 })
+    const card = () => apiGet('/cocktails/fizz--u7', { language: 'ru', viewer: 7 })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(expired()).mockRejectedValueOnce(new TypeError('offline')),
+    )
+    await expect(card()).rejects.toMatchObject({ status: 401 })
+    expect(lost).not.toHaveBeenCalled()
+
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(expired())
+        .mockResolvedValueOnce(new Response('{}', { status: 401 })),
+    )
+    await expect(card()).rejects.toMatchObject({ status: 401 })
+    expect(lost).toHaveBeenCalledTimes(1)
+
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(expired())
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(expired()),
+    )
+    await expect(card()).rejects.toMatchObject({ status: 401 })
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(lost).toHaveBeenCalledTimes(1)
+    offLost()
+    offChanged()
   })
 
   it('гостю 401 на каталоге не обновляет сессию', async () => {

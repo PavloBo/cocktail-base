@@ -46,8 +46,8 @@ function parseAmount(value: string): number | null {
 }
 
 /** Количество — как в API: десятичное число, не больше двух знаков после запятой. */
-const AMOUNT_FORMAT = /^\d+(?:[.,]\d+)?$/
-const AMOUNT_PRECISION = /^\d+(?:[.,]\d{1,2})?$/
+const AMOUNT_FORMAT = /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/
+const AMOUNT_PRECISION = /^(?:\d+(?:[.,]\d{1,2})?|[.,]\d{1,2})$/
 
 const schema = z.object({
   name: z.string().trim().min(1, 'required').max(150, 'tooLong'),
@@ -158,7 +158,8 @@ function toInput(values: FormOutput): RecipeInput {
     locale: values.locale,
     name: values.name.trim(),
     description: values.description.trim() || null,
-    instructions: values.steps.map((step) => step.text.trim()).filter(Boolean),
+    // Табуляция (вставка из буфера) сервером не принимается — заменяем пробелом.
+    instructions: values.steps.map((step) => step.text.replace(/\t/g, ' ').trim()).filter(Boolean),
     glass: values.glass || null,
     method: values.method || null,
     difficulty: values.difficulty ? Number(values.difficulty) : null,
@@ -288,6 +289,13 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
   useEffect(() => {
     if (serverError) errorBox.current?.focus()
   }, [serverError])
+  // Закрытие и перезагрузка вкладки — тоже уход: браузер спросит сам.
+  useEffect(() => {
+    if (!isDirty || savedSlug !== null) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [isDirty, savedSlug])
   useEffect(() => {
     if (savedSlug) void navigate(localePath(language, `/cocktails/${savedSlug}`))
   }, [savedSlug, navigate, language])
@@ -303,18 +311,17 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
       const code = recipeErrorCode(error)
       // Ингредиент пропал (удалён в другой вкладке) — подсветим его строку.
       const unknown = code === 'unknown_ingredient' ? recipeErrorValues(error) : []
-      const index = getValues('lines').findIndex(
-        (line) => line.ingredient && unknown.includes(line.ingredient.slug),
+      const indexes = getValues('lines').flatMap((line, index) =>
+        line.ingredient && unknown.includes(line.ingredient.slug) ? [index] : [],
       )
-      if (index >= 0) {
+      indexes.forEach((index, order) =>
         setError(
           `lines.${index}.ingredient` as Path<FormValues>,
           { message: 'ingredientGone' },
-          { shouldFocus: true },
-        )
-      } else {
-        setServerError(code)
-      }
+          { shouldFocus: order === 0 },
+        ),
+      )
+      if (indexes.length === 0) setServerError(code)
     }
   })
 
@@ -646,6 +653,8 @@ function IngredientSelect({
             onChange(null)
           }}
           aria-label={t('recipes.changeLabel', { number })}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? ids.error : undefined}
           className="link text-sm"
         >
           {t('recipes.change')}

@@ -255,6 +255,47 @@ describe('мои рецепты', () => {
     expect(within(ingredients).getByRole('button', { name: 'Изменить «Cordial»' })).toHaveFocus()
   })
 
+  it('пропавший ингредиент подсвечивается в строке; «.5» — допустимое количество', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockCatalogApi({ user: USER })
+    renderApp('/ru/my-recipes/new')
+    await user.type(await screen.findByLabelText('Название'), 'Half')
+    await chooseIngredient(user, 1, 'Лай', 'Лайм')
+    await user.type(screen.getByLabelText('Количество для ингредиента 1'), '.5')
+    // Сервер сообщает, что лайма больше нет.
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) =>
+      init?.method === 'POST' && String(input).includes('/me/recipes')
+        ? new Response(
+            JSON.stringify({ detail: { code: 'unknown_ingredient', values: ['lime'] } }),
+            { status: 422 },
+          )
+        : original(input, init),
+    )
+    await user.click(screen.getByRole('button', { name: 'Создать рецепт' }))
+    const change = await screen.findByRole('button', { name: 'Сменить ингредиент 1' })
+    await waitFor(() => expect(change).toHaveFocus())
+    expect(change).toHaveAttribute('aria-invalid', 'true')
+    expect(change).toHaveAccessibleDescription('Этот ингредиент недоступен — выберите другой.')
+    const [, init] = calls(fetchMock, '/me/recipes', 'POST')[0]
+    expect(JSON.parse(String(init?.body)).ingredients[0].amount).toBe(0.5)
+  })
+
+  it('после удаления рецепта фокус — на заголовке страницы', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi({ user: USER })
+    const { router } = renderApp('/ru/my-recipes/new')
+    await createRecipe(user, 'Gone')
+    await screen.findByText('Мой рецепт')
+    await router.navigate('/ru/my-recipes')
+    await user.click(await screen.findByRole('button', { name: 'Удалить «Gone»' }))
+    expect(screen.getByRole('group', { name: 'Удалить «Gone»' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Да, удалить' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Мои рецепты' })).toHaveFocus(),
+    )
+  })
+
   it('чужой или несуществующий рецепт — «не найден»', async () => {
     mockCatalogApi({ user: USER })
     renderApp('/ru/my-recipes/999/edit')
