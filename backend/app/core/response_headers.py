@@ -29,9 +29,9 @@ class ResponseHeadersMiddleware:
                 if locale and "content-language" not in headers:
                     headers["Content-Language"] = locale
                 if locale:
-                    vary = [v.strip() for v in headers.get("vary", "").split(",") if v.strip()]
-                    if "Accept-Language" not in vary:
-                        headers["Vary"] = ", ".join([*vary, "Accept-Language"])
+                    vary = {v.strip().lower() for v in headers.get("vary", "").split(",")}
+                    if "accept-language" not in vary:
+                        headers.add_vary_header("Accept-Language")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

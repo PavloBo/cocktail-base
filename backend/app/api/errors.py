@@ -43,7 +43,15 @@ async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResp
         exc_info=exc,
         extra={"request_id": request_id(request.scope)},
     )
-    return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
+    # Этот обработчик Starlette вызывает снаружи всех middleware (ServerErrorMiddleware):
+    # заголовки, которые они обычно добавляют, здесь ставятся сами.
+    headers = {"X-Content-Type-Options": "nosniff"}
+    rid = request_id(request.scope)
+    if rid:
+        headers["X-Request-ID"] = rid
+    return JSONResponse(
+        status_code=500, content={"detail": "Internal Server Error"}, headers=headers
+    )
 
 
 async def validation_error_handler(_request: Request, exc: Exception) -> JSONResponse:

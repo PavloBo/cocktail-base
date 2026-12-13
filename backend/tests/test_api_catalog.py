@@ -495,6 +495,9 @@ def test_unexpected_errors_are_json(api: TestClient, monkeypatch: pytest.MonkeyP
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal Server Error"}
     assert "secret" not in response.text
+    # Обработчик 500 стоит снаружи middleware — заголовки он ставит сам.
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert len(response.headers["x-request-id"]) >= 8
 
 
 # --- Этап 5: фолбэк по полям, лимит в карточке ингредиента, q и ранжирование ------

@@ -98,6 +98,12 @@ export async function accessibilityViolations(page: Page): Promise<string[]> {
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze()
+  // Нарушения помельче не валят прогон, но видны в выводе.
+  for (const violation of results.violations) {
+    if (violation.impact === 'minor' || violation.impact === 'moderate') {
+      console.warn(`axe ${violation.impact} ${page.url()}: ${violation.id} — ${violation.help}`)
+    }
+  }
   return results.violations
     .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
     .map(

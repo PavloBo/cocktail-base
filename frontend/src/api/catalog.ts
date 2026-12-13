@@ -26,7 +26,11 @@ import type {
  */
 function useViewer() {
   const session = useSession()
-  return { ready: !session.isPending, id: session.data?.user?.id ?? null }
+  return {
+    ready: !session.isPending,
+    id: session.data?.user?.id ?? null,
+    admin: session.data?.user?.role === 'admin',
+  }
 }
 
 /**
@@ -42,6 +46,7 @@ function useCatalogQuery<T>(
     keepPrevious = false,
     perViewer = false,
     staleTime = undefined as number | undefined,
+    reference = false,
   } = {},
 ) {
   const language = useLanguage()
@@ -49,15 +54,22 @@ function useCatalogQuery<T>(
   const viewer = useViewer()
   const allParams = { ...params, include_alcoholic: includeAlcoholic }
   return useQuery({
+    // У справочника админ — отдельная запись кеша: как только сессия известна,
+    // он получает свежий ответ, а не сохранённый браузером.
     queryKey: perViewer
       ? [name, path, language, allParams, viewer.id]
-      : [name, path, language, allParams],
+      : reference
+        ? [name, path, language, allParams, viewer.admin]
+        : [name, path, language, allParams],
     queryFn: ({ signal }) =>
       apiGet<T>(path, {
         params: allParams,
         language,
         signal,
         viewer: perViewer ? viewer.id : null,
+        // Справочники браузер держит в HTTP-кеше 5 минут (Cache-Control сервера).
+        // Админ их правит и должен видеть правку сразу — ему мимо кеша.
+        cache: reference && viewer.admin ? 'no-cache' : undefined,
       }),
     enabled: enabled && (!perViewer || viewer.ready),
     placeholderData: keepPrevious ? keepPreviousData : undefined,
@@ -66,7 +78,7 @@ function useCatalogQuery<T>(
 }
 
 /** Справочники меняются только из админки: не перезапрашивать их на каждой странице. */
-const REFERENCE = { staleTime: 10 * 60_000 }
+const REFERENCE = { staleTime: 10 * 60_000, reference: true }
 
 export interface CocktailListParams {
   q?: string

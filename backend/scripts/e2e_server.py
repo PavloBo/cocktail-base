@@ -49,6 +49,21 @@ def prepare() -> None:
     os.environ["GEOIP_DB_PATH"] = ""
     os.environ["DEEPL_API_KEY"] = ""
     os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)  # свой на каждый запуск стенда
+    # Из `.env` стенду нужны только учётные данные PostgreSQL. Всё, что влияет на
+    # поведение, задаётся явно: письма — только в MailHog (даже если в `.env`
+    # настоящий SMTP), обычные cookie, X-Forwarded-For — от loopback (фикстура
+    # даёт каждому сценарию свой адрес), Google-вход выключен.
+    os.environ.update(
+        {
+            "ENVIRONMENT": "local",
+            "SMTP_HOST": "localhost",
+            "SMTP_PORT": "1025",
+            "COOKIE_SECURE": "false",
+            "TRUSTED_PROXIES": "127.0.0.1,::1",
+            "GOOGLE_CLIENT_ID": "",
+            "GOOGLE_CLIENT_SECRET": "",
+        }
+    )
     get_settings.cache_clear()
 
     command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")

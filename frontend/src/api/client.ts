@@ -39,6 +39,8 @@ interface GetOptions {
   signal?: AbortSignal
   /** Кем клиент себя считает (id вошедшего) — для ответов со своими записями. */
   viewer?: number | null
+  /** Режим HTTP-кеша браузера (`no-cache` — сверить с сервером, не брать сохранённое). */
+  cache?: RequestCache
 }
 
 // --- CSRF и сессия ---------------------------------------------------------------
@@ -130,7 +132,7 @@ export function onViewerChanged(listener: SessionLostListener): () => void {
 
 async function request<T>(
   path: string,
-  { params, language, signal, viewer }: GetOptions,
+  { params, language, signal, viewer, cache }: GetOptions,
   init: RequestInit = {},
   retried = false,
 ): Promise<T> {
@@ -146,13 +148,14 @@ async function request<T>(
     ...init,
     headers,
     signal,
+    cache,
   })
   // Access-токен живёт 15 минут: на личных данных (и на ответах для вошедшего,
   // `X-Viewer`) при 401 пробуем обновить сессию.
   if (response.status === 401 && (path.startsWith('/me') || viewer != null)) {
     const outcome = retried ? null : await refreshOutcome()
     if (outcome === 'ok') {
-      return request<T>(path, { params, language, signal, viewer }, init, true)
+      return request<T>(path, { params, language, signal, viewer, cache }, init, true)
     }
     if (outcome === 'denied') {
       for (const listener of sessionLostListeners) listener()

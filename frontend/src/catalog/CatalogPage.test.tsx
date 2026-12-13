@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '../lib/storage'
+import { USER } from '../test/mockApi'
 import { lastCall, mockCatalogApi, renderApp } from '../test/render'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -18,6 +19,24 @@ describe('каталог коктейлей', () => {
     expect(await screen.findByRole('checkbox', { name: 'Кислый' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Хайбол' })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'Тики' })).not.toBeInTheDocument() // 0 коктейлей
+  })
+
+  it('справочники админ получает мимо HTTP-кеша, остальные — из кеша', async () => {
+    const tagsCache = (fetchMock: ReturnType<typeof mockCatalogApi>) =>
+      fetchMock.mock.calls
+        .filter(([input]) => String(input).includes('/api/v1/tags'))
+        .map(([, init]) => (init as RequestInit | undefined)?.cache)
+    const guest = mockCatalogApi()
+    const { unmount } = renderApp('/ru/cocktails')
+    await screen.findByRole('checkbox', { name: 'Кислый' })
+    expect(tagsCache(guest)).toEqual([undefined])
+    unmount()
+    vi.unstubAllGlobals()
+
+    const admin = mockCatalogApi({ user: { ...USER, role: 'admin' } })
+    renderApp('/ru/cocktails')
+    await screen.findByRole('checkbox', { name: 'Кислый' })
+    await waitFor(() => expect(tagsCache(admin)).toContain('no-cache'))
   })
 
   it('фильтр попадает в URL и в запрос API, страница сбрасывается', async () => {
