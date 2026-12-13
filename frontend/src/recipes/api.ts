@@ -173,9 +173,15 @@ export function useRecipeActions() {
     const run =
       <A extends unknown[], T>(action: (...args: A) => Promise<T>) =>
       async (...args: A) => {
-        const result = await action(...args)
-        await refresh()
-        return result
+        try {
+          const result = await action(...args)
+          await refresh()
+          return result
+        } catch (error) {
+          // Записи уже нет (удалена в другой вкладке) — список должен это узнать.
+          if (error instanceof ApiError && error.status === 404) await refresh()
+          throw error
+        }
       }
     return {
       createRecipe: run((recipe: RecipeInput) =>

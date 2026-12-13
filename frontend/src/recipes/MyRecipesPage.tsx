@@ -24,7 +24,13 @@ export function MyRecipesPage() {
   useDocumentTitle(t('recipes.title'))
   const session = useSession()
   const recipes = useMyRecipes()
-  const title = <h1 className="text-3xl font-semibold tracking-tight">{t('recipes.title')}</h1>
+  // После удаления строки фокус уходит на заголовок, а не в начало страницы.
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const title = (
+    <h1 ref={titleRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight">
+      {t('recipes.title')}
+    </h1>
+  )
 
   if (session.isPending) return <Loading />
   if (!session.data?.user) return <NeedLogin title={title} />
@@ -54,7 +60,11 @@ export function MyRecipesPage() {
           ) : (
             <ul className="flex flex-col divide-y divide-border rounded-2xl border border-border">
               {recipes.data.items.map((recipe) => (
-                <RecipeRow key={recipe.id} recipe={recipe} />
+                <RecipeRow
+                  key={recipe.id}
+                  recipe={recipe}
+                  onDeleted={() => titleRef.current?.focus()}
+                />
               ))}
             </ul>
           )}
@@ -101,7 +111,11 @@ function ConfirmDelete({
 
   if (confirming) {
     return (
-      <div className="flex flex-wrap items-center gap-3 text-sm" role="group">
+      <div
+        className="flex flex-wrap items-center gap-3 text-sm"
+        role="group"
+        aria-label={t('recipes.deleteLabel', { name })}
+      >
         <span>{t('recipes.deleteConfirm', { name })}</span>
         <button
           ref={yes}
@@ -153,7 +167,14 @@ function ErrorLine({ code }: { code: string | null }) {
   )
 }
 
-function RecipeRow({ recipe }: { recipe: RecipeItem }) {
+/** Код ошибки удаления: «уже нет» — не ошибка, прочее — «не удалось удалить». */
+function deleteError(error: unknown): string | null {
+  const code = recipeErrorCode(error)
+  if (code === 'not_found') return null
+  return code === 'failed' ? 'deleteFailed' : code
+}
+
+function RecipeRow({ recipe, onDeleted }: { recipe: RecipeItem; onDeleted: () => void }) {
   const { t } = useTranslation()
   const language = useLanguage()
   const actions = useRecipeActions()
@@ -163,9 +184,15 @@ function RecipeRow({ recipe }: { recipe: RecipeItem }) {
     setError(null)
     try {
       await actions.deleteRecipe(recipe.id)
+      onDeleted()
       return true
     } catch (caught) {
-      setError(recipeErrorCode(caught))
+      const code = deleteError(caught)
+      if (code === null) {
+        onDeleted()
+        return true
+      }
+      setError(code)
       return false
     }
   }
@@ -199,12 +226,15 @@ function RecipeRow({ recipe }: { recipe: RecipeItem }) {
 function OwnIngredientsSection() {
   const { t } = useTranslation()
   const heading = useId()
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const ingredients = useOwnIngredients()
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
-      <h2 id={heading} className="text-xl font-semibold">
+      <h2 id={heading} ref={headingRef} tabIndex={-1} className="text-xl font-semibold">
         {t('recipes.ownIngredients')}
       </h2>
+      {/* Без 18+ свои алкогольные ингредиенты скрыты, как и всё алкогольное. */}
+      <AlcoholHiddenNotice />
       {ingredients.isPending ? (
         <Loading />
       ) : ingredients.isError ? (
@@ -214,7 +244,11 @@ function OwnIngredientsSection() {
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-2xl border border-border">
           {ingredients.data.map((ingredient) => (
-            <OwnIngredientRow key={ingredient.id} ingredient={ingredient} />
+            <OwnIngredientRow
+              key={ingredient.id}
+              ingredient={ingredient}
+              onDeleted={() => headingRef.current?.focus()}
+            />
           ))}
         </ul>
       )}
@@ -222,7 +256,13 @@ function OwnIngredientsSection() {
   )
 }
 
-function OwnIngredientRow({ ingredient }: { ingredient: OwnIngredient }) {
+function OwnIngredientRow({
+  ingredient,
+  onDeleted,
+}: {
+  ingredient: OwnIngredient
+  onDeleted: () => void
+}) {
   const { t } = useTranslation()
   const language = useLanguage()
   const actions = useRecipeActions()
@@ -240,9 +280,15 @@ function OwnIngredientRow({ ingredient }: { ingredient: OwnIngredient }) {
     setFailure(null)
     try {
       await actions.deleteIngredient(ingredient.id)
+      onDeleted()
       return true
     } catch (caught) {
-      setFailure({ code: recipeErrorCode(caught), count: ingredient.recipe_count })
+      const code = deleteError(caught)
+      if (code === null) {
+        onDeleted()
+        return true
+      }
+      setFailure({ code, count: ingredient.recipe_count })
       return false
     }
   }
@@ -327,7 +373,8 @@ function OwnIngredientForm({
       })
       onDone()
     } catch (caught) {
-      setError(recipeErrorCode(caught))
+      const code = recipeErrorCode(caught)
+      setError(code === 'not_found' ? 'ingredientNotFound' : code)
       setBusy(false)
     }
   }

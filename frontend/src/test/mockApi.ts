@@ -473,7 +473,12 @@ export function mockCatalogApi({
       })
     }
     if (path === '/cocktails/random') return json(VIRGIN)
-    const ownRecipe = current
+    // Как сервер: свои записи — только тому, кем клиент себя назвал (X-Viewer).
+    const viewer = headers['X-Viewer']
+    if (viewer !== undefined && viewer !== String(current?.id))
+      return json({ detail: 'session_expired' }, 401)
+    const isViewer = viewer !== undefined
+    const ownRecipe = isViewer
       ? [...store.recipes.values()].find((recipe) => `/cocktails/${recipe.slug}` === path)
       : undefined
     if (ownRecipe) return json(recipeDetail(ownRecipe))
@@ -486,7 +491,7 @@ export function mockCatalogApi({
       const wanted = url.searchParams.getAll('slug')
       const page = Number(url.searchParams.get('page') ?? 1)
       const q = (url.searchParams.get('q') ?? '').toLowerCase()
-      const own = current
+      const own = isViewer
         ? store.ownIngredients.map((item) => ({ ...LIME_DETAIL, ...item, cocktail_count: 0 }))
         : []
       const all = [LIME_DETAIL, ...(include ? [{ ...LIME_DETAIL, ...rum }] : []), ...own]

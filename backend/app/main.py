@@ -27,7 +27,7 @@ from app.services.google import GoogleClient
 from app.services.mail import MemoryMailer, SmtpMailer
 
 CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
-CORS_HEADERS = ["Content-Type", "Accept-Language", "X-CSRF-Token"]
+CORS_HEADERS = ["Content-Type", "Accept-Language", "X-CSRF-Token", "X-Viewer"]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

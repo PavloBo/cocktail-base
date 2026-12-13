@@ -450,7 +450,7 @@
       "amountInvalid": "The amount must be a number above zero.",
       "amountNeedsUnit": "Choose a unit.",
       "amountPrecision": "At most two decimal places.",
-      "ingredientGone": "This ingredient no longer exists — choose another one.",
+      "ingredientGone": "This ingredient is unavailable — choose another one.",
       "abvInvalid": "ABV must be from 0 to 100.",
       "recipes_full": "You already have 100 recipes — delete some first.",
       "ingredients_full": "You already have 100 own ingredients — delete some first.",
@@ -458,7 +458,9 @@
       "unknown_category": "No such category.",
       "ingredient_in_use": "This ingredient is in your recipes — remove it from them first.",
       "not_found": "Recipe not found.",
-      "failed": "Could not save. Please try again."
+      "failed": "Could not save. Please try again.",
+      "deleteFailed": "Could not delete. Please try again.",
+      "ingredientNotFound": "Ingredient not found — it may have been deleted."
     }
   }
 }

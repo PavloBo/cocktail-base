@@ -16,6 +16,8 @@ from tests.test_auth import API, PASSWORD, csrf, login, make_verified, post
 def signed_in(client: TestClient, db: Session, email: str = "anna@example.com") -> User:
     user = make_verified(db, email)
     assert login(client, email).status_code == 200
+    # Как фронтенд: ответы со своими записями — только для того, кем клиент себя считает.
+    client.headers["X-Viewer"] = str(user.id)
     return user
 
 

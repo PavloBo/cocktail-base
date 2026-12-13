@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
-import { apiGet, apiSend, onSessionLost, refreshSession } from '../api/client'
+import { apiGet, apiSend, onSessionLost, onViewerChanged, refreshSession } from '../api/client'
 import { forgetGuestBar } from '../bar/barStore'
 import { BAR_KEY, resetBarSync, sessionGeneration } from '../bar/serverBarSync'
 import type { Language } from '../i18n/languages'
@@ -84,6 +84,20 @@ export function useSessionLost() {
           old?.user ? { ...old, user: null } : old,
         )
         dropPersonalData(queryClient)
+      }),
+    [queryClient],
+  )
+  // В соседней вкладке вошли под другим аккаунтом: прежний пользователь здесь
+  // больше не вошедший (пока ждём ответа — гость, без чужих записей), а кто
+  // теперь — спросим сервер.
+  useEffect(
+    () =>
+      onViewerChanged(() => {
+        queryClient.setQueryData<Session>(SESSION_KEY, (old) =>
+          old?.user ? { ...old, user: null } : old,
+        )
+        dropPersonalData(queryClient)
+        void queryClient.invalidateQueries({ queryKey: SESSION_KEY })
       }),
     [queryClient],
   )
