@@ -24,7 +24,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Cocktail, CocktailIngredient, Ingredient, Substitution
-from app.models.visibility import is_public
+from app.models.visibility import is_public, visible_to
 from app.schemas.catalog import IngredientRef, MatchResult, UsedSubstitution
 from app.services.catalog import (
     CocktailFilters,
@@ -184,6 +184,40 @@ def match_cocktails(
     found.sort(key=lambda candidate: candidate.sort_key)
     page = found[offset : offset + limit]
     return MatchOutcome(items=_serialize(db, page, locale), total=len(found), counts=counts)
+
+
+def missing_ingredients(
+    db: Session,
+    cocktail_ids: Sequence[int],
+    bar_slugs: Sequence[str],
+    *,
+    user_id: int,
+    include_alcoholic: bool,
+) -> dict[int, list[int]]:
+    """Чего не хватает в баре для каждого коктейля — по тем же правилам, что и в
+    подборе: базовые есть всегда, опциональные не нужны, замена из бара или базовая
+    закрывает ингредиент. Для списка покупок."""
+    bar = _bar_ids(db, bar_slugs, include_alcoholic)
+    substitutes = _available_substitutes(db, bar, include_alcoholic)
+    result: dict[int, list[int]] = {cocktail_id: [] for cocktail_id in cocktail_ids}
+    rows = db.execute(
+        select(CocktailIngredient.cocktail_id, CocktailIngredient.ingredient_id)
+        .join(Ingredient, Ingredient.id == CocktailIngredient.ingredient_id)
+        .where(
+            CocktailIngredient.cocktail_id.in_(cocktail_ids),
+            ~CocktailIngredient.is_optional,
+            ~Ingredient.is_basic,
+            # Чужой приватный ингредиент в рецепте — ошибка данных, в список не попадает.
+            visible_to(Ingredient, user_id),
+        )
+        .order_by(CocktailIngredient.cocktail_id, CocktailIngredient.sort_order)
+    )
+    for cocktail_id, ingredient_id in rows:
+        if ingredient_id in bar or substitutes.get(ingredient_id):
+            continue
+        if ingredient_id not in result[cocktail_id]:
+            result[cocktail_id].append(ingredient_id)
+    return result
 
 
 def _serialize(db: Session, page: list[_Candidate], locale: str) -> list[MatchResult]:

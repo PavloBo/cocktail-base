@@ -20,6 +20,12 @@ const barPage = async () => ({ Component: (await import('../bar/BarPage')).BarPa
 const account =
   (name: 'LoginPage' | 'RegisterPage' | 'ResetPasswordPage' | 'VerifyEmailPage' | 'ProfilePage') =>
   async () => ({ Component: (await import('../account'))[name] })
+const favoritesPage = async () => ({
+  Component: (await import('../personal/FavoritesPage')).FavoritesPage,
+})
+const shoppingListPage = async () => ({
+  Component: (await import('../personal/ShoppingListPage')).ShoppingListPage,
+})
 const ingredientPage = async () => ({
   Component: (await import('../pages/IngredientPage')).IngredientPage,
 })
@@ -37,6 +43,8 @@ export const routes: RouteObject[] = [
       { path: 'ingredients', lazy: ingredientsPage },
       { path: 'ingredients/:slug', lazy: ingredientPage },
       { path: 'bar', lazy: barPage },
+      { path: 'favorites', lazy: favoritesPage },
+      { path: 'shopping-list', lazy: shoppingListPage },
       { path: 'login', lazy: account('LoginPage') },
       { path: 'register', lazy: account('RegisterPage') },
       { path: 'reset-password', lazy: account('ResetPasswordPage') },

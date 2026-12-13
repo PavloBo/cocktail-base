@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
-from app.core.constants import LOCALES, MAX_BAR_SIZE, SLUG_PATTERN, THEMES, UNITS_PREFERENCE
+from app.core.constants import LOCALES, SLUG_PATTERN, THEMES, UNITS_PREFERENCE
 
 PASSWORD_MIN = 8
 PASSWORD_MAX = 128
@@ -121,11 +121,3 @@ class SessionState(BaseModel):
 
 class CsrfToken(BaseModel):
     csrf_token: str
-
-
-class BarMergeRequest(StrictModel):
-    ingredients: list[Slug] = Field(max_length=MAX_BAR_SIZE)
-
-
-class BarState(BaseModel):
-    ingredients: list[str]

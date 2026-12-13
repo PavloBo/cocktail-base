@@ -3,6 +3,7 @@ import { readStorage, STORAGE_KEYS, writeStorage } from '../lib/storage'
 
 // Бар гостя — список slug ингредиентов в localStorage (SPEC §4.9). slug, а не id:
 // переживает пересборку базы. Вкладки синхронизируются через событие storage.
+// При входе гостевой бар переносится в аккаунт и очищается (auth/SessionSync).
 
 /** Как MAX_BAR_SIZE в API. */
 export const MAX_BAR_SIZE = 100
@@ -67,30 +68,11 @@ export function readBarSnapshot(): readonly string[] {
   return snapshot()
 }
 
-/** Что из гостевого бара ещё не перенесено в аккаунт `userId`. */
-export function unmergedBar(userId: number): readonly string[] {
-  let merged: unknown = null
-  try {
-    merged = JSON.parse(readStorage(STORAGE_KEYS.barMerged) ?? 'null')
-  } catch {
-    // испорченная запись — считаем, что ничего не перенесено
-  }
-  const done =
-    merged && typeof merged === 'object' && 'user' in merged && merged.user === userId
-      ? parseBar(JSON.stringify((merged as { slugs?: unknown }).slugs ?? []))
-      : []
-  return snapshot().filter((slug) => !done.includes(slug))
-}
-
-/** Запомнить, что эти ингредиенты уже в аккаунте `userId` (не переносить снова). */
-export function markBarMerged(userId: number, slugs: readonly string[]): void {
-  writeStorage(STORAGE_KEYS.barMerged, JSON.stringify({ user: userId, slugs }))
-}
-
 /** Выход или удаление аккаунта: бар этого браузера не достаётся следующему. */
 export function forgetGuestBar(): void {
   save([])
-  writeStorage(STORAGE_KEYS.barMerged, null)
+  // Ключ этапа 7 (что уже перенесено в аккаунт) больше не нужен — убираем остатки.
+  writeStorage('drink.barMerged', null)
 }
 
 /** Для тестов: забыть бар в памяти. */
@@ -110,7 +92,8 @@ export interface Bar {
   restore: (slugs: readonly string[]) => void
 }
 
-export function useBar(): Bar {
+/** Бар гостя (localStorage). Компоненты берут `useBar` — он выбирает бар гостя или серверный. */
+export function useGuestBar(): Bar {
   const slugs = useSyncExternalStore(subscribe, snapshot, () => EMPTY)
   const add = useCallback((slug: string) => {
     const current = snapshot()

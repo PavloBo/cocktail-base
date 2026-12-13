@@ -99,6 +99,10 @@ interface Options {
   user?: Profile | null
   /** Настроен ли вход через Google. */
   google?: boolean
+  /** Бар вошедшего на сервере. */
+  serverBar?: string[]
+  /** Сколько ингредиентов помещается в серверный бар. */
+  barLimit?: number
 }
 
 function json(body: unknown, status = 200) {
@@ -129,9 +133,117 @@ export function mockCatalogApi({
   nonAlcoholic = 44,
   user = null,
   google = false,
+  serverBar = [],
+  barLimit = 100,
 }: Options = {}) {
   // Сервер входа в памяти: кто вошёл и что прислали.
   let current: Profile | null = user
+  // Личные данные вошедшего: бар, избранное, оценки, список покупок.
+  const store = {
+    bar: [...serverBar],
+    favorites: new Set<string>(),
+    ratings: new Map<string, { rating: number | null; note: string | null }>(),
+    shopping: new Map<string, string[]>(),
+  }
+  const personalApi = (
+    path: string,
+    method: string,
+    body: Record<string, unknown>,
+  ): Response | undefined => {
+    const bar = store.bar
+    const respondBar = () => json({ ingredients: bar })
+    if (path === '/me/bar' && method === 'GET') return respondBar()
+    if (path === '/me/bar' && method === 'PUT') {
+      store.bar = [...(body.ingredients as string[])]
+      return json({ ingredients: store.bar })
+    }
+    if (path === '/me/bar/merge') {
+      for (const slug of body.ingredients as string[]) if (!bar.includes(slug)) bar.push(slug)
+      return respondBar()
+    }
+    const barItem = /^\/me\/bar\/([a-z0-9-]+)$/.exec(path)
+    if (barItem && method === 'PUT') {
+      if (!bar.includes(barItem[1])) bar.push(barItem[1])
+      return respondBar()
+    }
+    if (barItem && method === 'DELETE') {
+      store.bar = bar.filter((slug) => slug !== barItem[1])
+      return json({ ingredients: store.bar })
+    }
+    const cocktails: Record<string, CocktailDetail> = { mojito: MOJITO, 'virgin-mojito': VIRGIN }
+    if (path === '/me/favorites') {
+      const items = [...store.favorites].reverse().map((slug) => cocktails[slug])
+      return json({ items, total: items.length, page: 1, page_size: 24, hidden_alcoholic: 0 })
+    }
+    const favorite = /^\/me\/favorites\/([a-z0-9-]+)$/.exec(path)
+    if (favorite) {
+      if (!cocktails[favorite[1]]) return json({ detail: 'not_found' }, 404)
+      if (method === 'PUT') store.favorites.add(favorite[1])
+      else store.favorites.delete(favorite[1])
+      return new Response(null, { status: 204 })
+    }
+    const personal = /^\/me\/cocktails\/([a-z0-9-]+)$/.exec(path)
+    if (personal) {
+      const slug = personal[1]
+      const rating = store.ratings.get(slug)
+      return json({
+        favorite: store.favorites.has(slug),
+        rating: rating?.rating ?? null,
+        note: rating?.note ?? null,
+        shopping: [...store.shopping].filter(([, list]) => list.includes(slug)).map(([i]) => i),
+      })
+    }
+    const rating = /^\/me\/ratings\/([a-z0-9-]+)$/.exec(path)
+    if (rating) {
+      const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null
+      const value = { rating: (body.rating as number | null) ?? null, note }
+      store.ratings.set(rating[1], value)
+      return json(value)
+    }
+    const shoppingList = () => {
+      const all = [LIME_DETAIL, MOJITO.ingredients[3].ingredient, rum]
+      return {
+        items: [...store.shopping].map(([slug, list]) => ({
+          ingredient: all.find((i) => i.slug === slug),
+          category: named('garnish', 'Фрукты и зелень'),
+          cocktails: list.map((c) => cocktails[c]),
+        })),
+        hidden_alcoholic: 0,
+      }
+    }
+    if (path === '/me/shopping-list' && method === 'GET') return json(shoppingList())
+    if (path === '/me/shopping-list' && method === 'DELETE') {
+      store.shopping.clear()
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/me/shopping-list' && method === 'POST') {
+      // Мохито: не хватает того, чего нет в баре, из рома, мяты и лайма.
+      const added: string[] = []
+      for (const cocktail of body.cocktails as string[]) {
+        const needed = cocktail === 'mojito' ? ['white-rum', 'mint', 'lime'] : ['lime']
+        for (const slug of needed.filter((i) => !bar.includes(i))) {
+          if (!store.shopping.has(slug)) {
+            store.shopping.set(slug, [])
+            added.push(slug)
+          }
+          const list = store.shopping.get(slug)!
+          if (!list.includes(cocktail)) list.push(cocktail)
+        }
+      }
+      return json({ ...shoppingList(), added })
+    }
+    const item = /^\/me\/shopping-list\/([a-z0-9-]+)(\/bought)?$/.exec(path)
+    if (item) {
+      if (!store.shopping.has(item[1])) return json({ detail: 'not_found' }, 404)
+      if (item[2]) {
+        if (bar.length >= barLimit) return json({ detail: 'bar_full' }, 409)
+        if (!bar.includes(item[1])) bar.push(item[1])
+      }
+      store.shopping.delete(item[1])
+      return new Response(null, { status: 204 })
+    }
+    return undefined
+  }
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const path = url.pathname.replace('/api/v1', '')
@@ -191,7 +303,8 @@ export function mockCatalogApi({
         current = { ...current, age_confirmed: true }
         return json(current)
       }
-      if (path === '/me/bar/merge') return json({ ingredients: body.ingredients })
+      const personal = personalApi(path, method, body)
+      if (personal) return personal
       if (path === '/me') return json(current)
     }
     const include = url.searchParams.get('include_alcoholic') === 'true'

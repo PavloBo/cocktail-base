@@ -6,9 +6,12 @@ import type { IngredientRef, MatchResult } from '../api/types'
 import { CocktailCard } from '../components/CocktailCard'
 import { Pagination } from '../components/Pagination'
 import { Loading, LoadError } from '../components/QueryState'
+import { useSession } from '../auth/session'
 import { localePath, useLanguage } from '../i18n/useLanguage'
 import { isOutOfRange } from '../lib/pagination'
-import { MATCH_GROUPS as GROUPS, useBar } from './barStore'
+import { usePersonalActions } from '../personal/api'
+import { MATCH_GROUPS as GROUPS } from './barStore'
+import { useBar } from './useBar'
 
 const PAGE_SIZE = 12
 
@@ -167,6 +170,49 @@ function MatchDetails({
           ↺ {t('bar.substitution', { substitute: substitute.name, ingredient: ingredient.name })}
         </p>
       ))}
+      {result.missing.length > 0 && (
+        <ShoppingShortcut slug={result.cocktail.slug} name={result.cocktail.name} />
+      )}
     </div>
+  )
+}
+
+/** Недостающее для коктейля — в список покупок (только для вошедших). */
+function ShoppingShortcut({ slug, name }: { slug: string; name: string }) {
+  const { t } = useTranslation()
+  const session = useSession()
+  const actions = usePersonalActions()
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
+  if (!session.data?.user) return null
+  const add = async () => {
+    setState('busy')
+    try {
+      await actions.addToShopping([slug])
+      setState('done')
+    } catch {
+      setState('error')
+    }
+  }
+  return (
+    <p role="status">
+      {state === 'done' ? (
+        <span className="text-success">{t('personal.inShopping')}</span>
+      ) : (
+        <>
+          <button
+            type="button"
+            disabled={state === 'busy'}
+            onClick={() => void add()}
+            aria-label={t('personal.toShoppingFor', { name })}
+            className="link disabled:opacity-50"
+          >
+            {t('personal.toShopping')}
+          </button>
+          {state === 'error' && (
+            <span className="ml-2 text-warning">{t('personal.saveError')}</span>
+          )}
+        </>
+      )}
+    </p>
   )
 }

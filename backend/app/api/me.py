@@ -1,21 +1,15 @@
-"""Профиль вошедшего пользователя (SPEC §6 Профиль, «Мой бар» — перенос гостевого)."""
+"""Профиль вошедшего пользователя (SPEC §6 Профиль). Бар и прочее личное — app.api.personal."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import AppSettings, CurrentUser, DbSession
-from app.core.constants import MAX_BAR_SIZE
 from app.core.rate_limit import limit
 from app.core.security import hash_password, verify_password
-from app.models import AuthSession, Ingredient, UserBarItem
-from app.models.visibility import visible_to
+from app.models import AuthSession
 from app.schemas.auth import (
-    BarMergeRequest,
-    BarState,
     ChangePasswordRequest,
     DeleteAccountRequest,
     Profile,
@@ -101,43 +95,3 @@ def delete_me(
     db.delete(user)
     db.commit()
     sessions.clear_auth_cookies(response, settings)
-
-
-def _bar_slugs(db: DbSession, user_id: int) -> list[str]:
-    return list(
-        db.scalars(
-            select(Ingredient.slug)
-            .join(UserBarItem, UserBarItem.ingredient_id == Ingredient.id)
-            .where(UserBarItem.user_id == user_id)
-            .order_by(UserBarItem.created_at, Ingredient.id)
-        )
-    )
-
-
-@router.get("/bar", response_model=BarState, summary="Бар на сервере")
-def get_bar(user: CurrentUser, db: DbSession) -> BarState:
-    return BarState(ingredients=_bar_slugs(db, user.id))
-
-
-@router.post("/bar/merge", response_model=BarState, summary="Добавить гостевой бар к серверному")
-def merge_bar(body: BarMergeRequest, user: CurrentUser, db: DbSession) -> BarState:
-    current = set(_bar_slugs(db, user.id))
-    room = max(MAX_BAR_SIZE - len(current), 0)
-    wanted = [slug for slug in dict.fromkeys(body.ingredients) if slug not in current]
-    if wanted and room:
-        found = {
-            slug: ingredient_id
-            for slug, ingredient_id in db.execute(
-                select(Ingredient.slug, Ingredient.id).where(
-                    Ingredient.slug.in_(wanted), visible_to(Ingredient, user.id)
-                )
-            )
-        }
-        # Место занимают только существующие и видимые ингредиенты.
-        rows = [
-            {"user_id": user.id, "ingredient_id": found[slug]} for slug in wanted if slug in found
-        ][:room]
-        if rows:
-            db.execute(insert(UserBarItem).values(rows).on_conflict_do_nothing())
-            db.commit()
-    return BarState(ingredients=_bar_slugs(db, user.id))
