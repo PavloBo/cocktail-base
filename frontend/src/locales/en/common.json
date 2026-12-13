@@ -331,7 +331,7 @@
       "google": "Couldn't sign in with Google. Try again.",
       "unknown": "Something went wrong. Try again.",
       "already_verified": "This email is already confirmed — sign in with your password.",
-      "reauth_required": "To set a password, sign in with Google again first."
+      "reauth_required": "Please sign in with Google again first: your last sign-in was too long ago."
     }
   },
   "personal": {

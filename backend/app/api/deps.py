@@ -110,11 +110,15 @@ AppSettings = Annotated[Settings, Depends(get_settings_dep)]
 
 
 def get_optional_user(
+    request: Request,
     db: DbSession,
     settings: AppSettings,
     access_token: Annotated[str | None, Cookie(include_in_schema=False)] = None,
 ) -> User | None:
-    return session_user(db, settings, access_token)
+    user = session_user(db, settings, access_token)
+    if user is not None:
+        request.state.user_id = user.id  # для журнала запросов
+    return user
 
 
 def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -> User:

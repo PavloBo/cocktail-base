@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { STORAGE_KEYS } from '../lib/storage'
-import { readAgeGateStatus, saveAgeGateStatus, type AgeGateStatus } from './ageGate'
+import {
+  forgetAccountAgeConfirmation,
+  readAgeGateStatus,
+  saveAgeGateStatus,
+  type AgeGateStatus,
+} from './ageGate'
 import { AgeGateContext } from './context'
 import { AgeGateModal } from './AgeGateModal'
 
@@ -29,6 +34,11 @@ export function AgeGateProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback(() => answer('confirmed'), [answer])
   const decline = useCallback(() => answer('declined'), [answer])
   const dismiss = useCallback(() => setPromptOpen(false), [])
+  const confirmFromAccount = useCallback(() => {
+    saveAgeGateStatus('confirmed', { fromAccount: true })
+    setStatus('confirmed')
+  }, [])
+  const forgetAccount = useCallback(() => setStatus(forgetAccountAgeConfirmation()), [])
 
   const value = useMemo(
     () => ({
@@ -39,8 +49,19 @@ export function AgeGateProvider({ children }: { children: ReactNode }) {
       confirm,
       decline,
       dismiss,
+      confirmFromAccount,
+      forgetAccount,
     }),
-    [status, isPromptOpen, requestConfirmation, confirm, decline, dismiss],
+    [
+      status,
+      isPromptOpen,
+      requestConfirmation,
+      confirm,
+      decline,
+      dismiss,
+      confirmFromAccount,
+      forgetAccount,
+    ],
   )
 
   return (

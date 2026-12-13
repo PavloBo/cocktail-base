@@ -24,7 +24,7 @@ from tests.conftest import PrivateCatalog
 from tests.factories import make_cocktail, make_ingredient
 
 API = "/api/v1"
-PRIVATE_SLUGS = {"secret-daiquiri", "secret-syrup"}
+PRIVATE_SLUGS = {"secret-daiquiri--mine", "secret-syrup--mine"}
 SEED_ALCOHOLIC = {
     c.slug for c in COCKTAILS if c.slug not in {"virgin-mojito", "shirley-temple", "arnold-palmer"}
 }
@@ -92,7 +92,9 @@ def test_private_rows_never_leak(api: TestClient, path: str) -> None:
             assert slug not in response.text
 
 
-@pytest.mark.parametrize("path", ["/cocktails/secret-daiquiri", "/ingredients/secret-syrup"])
+@pytest.mark.parametrize(
+    "path", ["/cocktails/secret-daiquiri--mine", "/ingredients/secret-syrup--mine"]
+)
 def test_private_detail_is_404(api: TestClient, path: str) -> None:
     assert api.get(API + path, params={"include_alcoholic": True}).status_code == 404
 
@@ -206,7 +208,7 @@ def test_filter_ingredients_require_all(api: TestClient) -> None:
         c.slug for c in COCKTAILS if any(line.ingredient == "lime-juice" for line in c.lines)
     }
     # Приватный ингредиент как фильтр ничего не находит (и не раскрывает рецепты).
-    assert all_cocktail_slugs(api, include_alcoholic=True, ingredient="secret-syrup") == set()
+    assert all_cocktail_slugs(api, include_alcoholic=True, ingredient="secret-syrup--mine") == set()
 
 
 @pytest.mark.parametrize(
@@ -575,6 +577,9 @@ def test_catalog_text_filter_exact_before_fuzzy(api: TestClient, db: Session) ->
     # Подсказки по-прежнему нечёткие.
     cocktails, _ = search(api, "sour")
     assert "whiskey-sour-x" in cocktails
+    # «Случайный» с текстом ищет так же, как каталог: точные совпадения важнее.
+    random_found = {get(api, "/cocktails/random", q="sour")["slug"] for _ in range(15)}
+    assert "funk-and-soul" not in random_found
 
 
 def test_catalog_relevance_without_query_falls_back(api: TestClient) -> None:

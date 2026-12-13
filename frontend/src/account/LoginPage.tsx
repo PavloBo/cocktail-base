@@ -20,7 +20,10 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(
-    params.get('error') === 'google' ? { detail: 'google' } : null,
+    // Ошибка возврата из Google приходит в адресе (бэкенд редиректит сюда).
+    ['google', 'too_many_requests'].includes(params.get('error') ?? '')
+      ? { detail: params.get('error') }
+      : null,
   )
   const [resent, setResent] = useState(false)
   const [resendError, setResendError] = useState<unknown>(null)

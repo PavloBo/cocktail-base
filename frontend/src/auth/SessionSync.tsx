@@ -40,6 +40,8 @@ export function SessionSync() {
 
   useEffect(() => {
     if (!user) {
+      // Вышли (или сессия потеряна): 18+ из аккаунта на устройстве не остаётся.
+      if (syncedFor.current !== null) ageGate.forgetAccount()
       syncedFor.current = null
       return
     }
@@ -48,10 +50,14 @@ export function SessionSync() {
 
     mergeGuestBar(actions.mergeBar)
 
-    if (ageGate.status === 'confirmed' && !user.age_confirmed) {
-      void actions.confirmAge().catch(() => undefined)
-    } else if (user.age_confirmed && ageGate.status !== 'confirmed') {
-      ageGate.confirm()
+    if (user.age_confirmed) {
+      ageGate.confirmFromAccount()
+    } else if (ageGate.status === 'confirmed') {
+      // Гость подтвердил 18+ на этом устройстве после последнего выхода — в аккаунт.
+      void actions
+        .confirmAge()
+        .then(() => ageGate.confirmFromAccount())
+        .catch(() => undefined)
     }
 
     const changes: Parameters<typeof actions.updateProfile>[0] = {}

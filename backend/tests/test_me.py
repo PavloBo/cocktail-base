@@ -128,6 +128,20 @@ def test_delete_google_only_account_by_email(db_client: TestClient, db: Session)
     assert ok.status_code == 204
 
 
+def test_delete_google_only_account_needs_fresh_sign_in(db_client: TestClient, db: Session) -> None:
+    # Email виден в профиле: с давней сессией его одного мало.
+    user = signed_in(db_client, db)
+    user.password_hash = None
+    db.scalar(select(AuthSession)).created_at = datetime.now(UTC) - timedelta(hours=1)
+    db.flush()
+    response = db_client.request(
+        "DELETE", API + "/me", json={"email": "anna@example.com"}, headers=csrf(db_client)
+    )
+    assert response.status_code == 403
+    assert response.json() == {"detail": "reauth_required"}
+    assert db.get(User, user.id) is not None
+
+
 def test_merge_guest_bar(
     db_client: TestClient, db: Session, private_catalog: PrivateCatalog
 ) -> None:
@@ -135,7 +149,7 @@ def test_merge_guest_bar(
     lime, mint = make_ingredient(db, "lime"), make_ingredient(db, "mint")
     db.add(UserBarItem(user_id=user.id, ingredient_id=mint.id))
     db.flush()
-    body = {"ingredients": ["lime", "mint", "lime", "no-such-thing", "secret-syrup"]}
+    body = {"ingredients": ["lime", "mint", "lime", "no-such-thing", "secret-syrup--mine"]}
     merged = post(db_client, "/me/bar/merge", body).json()["ingredients"]
     # Дубли и неизвестные отброшены; чужой приватный ингредиент не виден.
     assert sorted(merged) == ["lime", "mint"]
@@ -176,5 +190,5 @@ def test_owner_can_merge_own_private_ingredient(
     owner.email_verified_at = datetime.now(UTC)
     db.flush()
     login(db_client, owner.email)
-    merged = post(db_client, "/me/bar/merge", {"ingredients": ["secret-syrup"]}).json()
-    assert merged == {"ingredients": ["secret-syrup"]}
+    merged = post(db_client, "/me/bar/merge", {"ingredients": ["secret-syrup--mine"]}).json()
+    assert merged == {"ingredients": ["secret-syrup--mine"]}

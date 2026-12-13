@@ -365,7 +365,7 @@ def get_cocktail(db: Session, slug: str, *, locale: str, include_alcoholic: bool
 
 def random_cocktail(db: Session, filters: CocktailFilters, *, locale: str) -> CocktailDetail:
     cocktail = db.scalar(
-        filtered_cocktails(filters)[0]
+        filtered_cocktails(resolve_query_mode(db, filters))[0]
         .order_by(func.random())
         .limit(1)
         .options(*cocktail_detail_options())

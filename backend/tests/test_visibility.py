@@ -22,8 +22,11 @@ def test_guest_sees_only_public(db: Session, private_catalog: PrivateCatalog) ->
 
 def test_owner_sees_own_private_rows(db: Session, private_catalog: PrivateCatalog) -> None:
     owner_id = private_catalog.owner.id
-    assert slugs(db, select_visible(Cocktail, owner_id)) == {"public-daiquiri", "secret-daiquiri"}
-    assert slugs(db, select_visible(Ingredient, owner_id)) == {"public-rum", "secret-syrup"}
+    assert slugs(db, select_visible(Cocktail, owner_id)) == {
+        "public-daiquiri",
+        "secret-daiquiri--mine",
+    }
+    assert slugs(db, select_visible(Ingredient, owner_id)) == {"public-rum", "secret-syrup--mine"}
 
 
 def test_other_user_does_not_see_private_rows(db: Session, private_catalog: PrivateCatalog) -> None:

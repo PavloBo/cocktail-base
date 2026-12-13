@@ -134,7 +134,7 @@ def test_seed_after_import_only_adds_translations(db: Session) -> None:
 
 def test_private_ingredient_is_not_reused(db: Session) -> None:
     owner = make_user(db)
-    private_gin = make_ingredient(db, "gin", owner=owner)
+    private_gin = make_ingredient(db, "gin--mine", owner=owner)
     import_cocktaildb(db, FixtureSource())
     public_gin = ingredient(db, "gin")
     assert public_gin.id != private_gin.id

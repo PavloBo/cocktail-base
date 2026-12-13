@@ -75,7 +75,24 @@ def _csrf(request: Request, response: Response, settings: AppSettings) -> str:
     return token
 
 
-def _login(response: Response, db: DbSession, settings: AppSettings, user: User) -> Profile:
+def _replace_session(request: Request, db: DbSession, settings: AppSettings) -> None:
+    """Сессия, что уже была в этом браузере (может быть, другого пользователя), закрывается.
+
+    Новые cookie перезапишут её, и без этого она осталась бы в базе до истечения —
+    без refresh-токена, но видимой как активная.
+    """
+    sessions.end_session(
+        db,
+        settings,
+        request.cookies.get(sessions.ACCESS_COOKIE),
+        request.cookies.get(sessions.REFRESH_COOKIE),
+    )
+
+
+def _login(
+    request: Request, response: Response, db: DbSession, settings: AppSettings, user: User
+) -> Profile:
+    _replace_session(request, db, settings)
     tokens = sessions.start_session(db, settings, user)
     db.commit()
     sessions.set_auth_cookies(response, settings, tokens)
@@ -169,7 +186,13 @@ def register(
         locale=body.locale,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Одновременная регистрация того же адреса: второй запрос получает тот же
+        # ответ, что и для занятого адреса (письмо уже ушло первому).
+        db.rollback()
+        return ACCEPTED
     background.add_task(
         mailer.send, compose("verify", body.locale, user.email, _verify_link(settings, user))
     )
@@ -216,7 +239,7 @@ def verify_email(
     if user.email_verified_at is not None:
         raise HTTPException(status_code=400, detail="already_verified")
     user.email_verified_at = datetime.now(UTC)
-    return _login(response, db, settings, user)
+    return _login(request, response, db, settings, user)
 
 
 @router.post("/login", response_model=Profile, summary="Вход по email и паролю")
@@ -240,7 +263,7 @@ def login(
         raise HTTPException(status_code=403, detail="email_not_verified")
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
-    return _login(response, db, settings, user)
+    return _login(request, response, db, settings, user)
 
 
 @router.post(
@@ -324,7 +347,7 @@ def reset_password(
         user.email_verified_at = datetime.now(UTC)
     sessions.end_all_sessions(db, user)
     _login_failures(request, user.email).succeeded()
-    return _login(response, db, settings, user)
+    return _login(request, response, db, settings, user)
 
 
 # --- Google ---------------------------------------------------------------------
@@ -400,14 +423,18 @@ def google_callback(
     saved = decode_token(_secret(settings), google_oauth, "google-state") if google_oauth else None
     lang = saved["lang"] if saved else "en"
 
-    def fail() -> RedirectResponse:
-        response = RedirectResponse(f"{settings.frontend_url}/{lang}/login?error=google", 302)
+    def fail(error: str = "google") -> RedirectResponse:
+        response = RedirectResponse(f"{settings.frontend_url}/{lang}/login?error={error}", 302)
         _drop_google_state(response, settings)
         return response
 
     if not saved or not code or not state or not secrets.compare_digest(state, saved["state"]):
         return fail()
-    limit(request, "google", per_minute=20)
+    try:
+        limit(request, "google", per_minute=20)
+    except HTTPException:
+        # Это переход браузера из Google: вместо голого JSON — страница входа.
+        return fail("too_many_requests")
     try:
         google = request.app.state.google_client.fetch_profile(code, saved["verifier"])
     except GoogleError:
@@ -450,6 +477,7 @@ def google_callback(
             return fail()
     response = RedirectResponse(f"{settings.frontend_url}{saved['next']}", status_code=302)
     _drop_google_state(response, settings)
+    _replace_session(request, db, settings)
     tokens = sessions.start_session(db, settings, user)
     db.commit()
     sessions.set_auth_cookies(response, settings, tokens)
