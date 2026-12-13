@@ -12,7 +12,9 @@
     "barCount_one": "{{count}} ingredient in the bar",
     "barCount_other": "{{count}} ingredients in the bar",
     "login": "Sign in",
-    "account": "Profile"
+    "account": "Profile",
+    "favorites": "Favorites",
+    "shopping": "Shopping"
   },
   "search": {
     "label": "Search cocktails",
@@ -255,7 +257,9 @@
     "removeGone": "Remove",
     "added": "Added to the bar: {{name}}",
     "groupCount_one": "{{group}}: {{count}} cocktail",
-    "groupCount_other": "{{group}}: {{count}} cocktails"
+    "groupCount_other": "{{group}}: {{count}} cocktails",
+    "saveFailed": "Could not save the change to your bar. Please try again.",
+    "dismiss": "Dismiss"
   },
   "account": {
     "email": "Email",
@@ -329,5 +333,49 @@
       "already_verified": "This email is already confirmed — sign in with your password.",
       "reauth_required": "To set a password, sign in with Google again first."
     }
+  },
+  "personal": {
+    "favorite": "Add to favorites",
+    "favoriteOn": "In favorites",
+    "saveError": "Could not save. Please try again.",
+    "addMissing": "Add what’s missing to the shopping list",
+    "addedToShopping_one": "Added {{count}} ingredient to the shopping list.",
+    "addedToShopping_other": "Added {{count}} ingredients to the shopping list.",
+    "nothingMissing": "Everything you need is already in your bar or on the shopping list.",
+    "openShoppingList": "Open the list",
+    "ratingTitle": "My rating and note",
+    "rating": "Rating",
+    "ratingValue": "{{value}} of 5",
+    "clearRating": "Remove rating",
+    "note": "Note",
+    "notePlaceholder": "For example: less sugar, more ice",
+    "noteHint": "Only you can see your rating and note.",
+    "saveNote": "Save note",
+    "saved": "Saved.",
+    "guestPrompt": "Sign in to save favorites, rate cocktails, write notes and keep a shopping list.",
+    "needLogin": "This page is available after signing in.",
+    "favoritesTitle": "Favorites",
+    "favoritesEmpty": "Nothing here yet. Use “Add to favorites” on a cocktail’s page.",
+    "shoppingTitle": "Shopping list",
+    "shoppingLead": "Mark what you’ve bought — it moves to your bar.",
+    "shoppingEmpty": "The list is empty. Add what’s missing from a cocktail’s page or from the matches in My bar.",
+    "otherCategory": "Other",
+    "forCocktails": "For:",
+    "bought": "Bought",
+    "boughtLabel": "Bought “{{name}}” — add to bar",
+    "boughtDone": "“{{name}}” is now in your bar.",
+    "removeLabel": "Remove “{{name}}” from the list",
+    "removed": "“{{name}}” removed from the list.",
+    "barFull": "Your bar is full — remove something from it to add what you bought.",
+    "clear": "Clear the list",
+    "clearConfirm": "Remove everything from the list?",
+    "clearYes": "Yes, clear it",
+    "cleared": "The list is cleared.",
+    "toShopping": "Add what’s missing to the shopping list",
+    "toShoppingFor": "Add what “{{name}}” is missing to the shopping list",
+    "inShopping": "Added to the shopping list",
+    "shoppingFull": "Your shopping list is full (200 items) — remove something first.",
+    "inShoppingList": "on the shopping list",
+    "openShoppingListFor": "Open the shopping list"
   }
 }

@@ -114,18 +114,19 @@ describe('вход', () => {
     await waitFor(() => expect(calls(fetchMock, '/me/age-confirmation')).toHaveLength(1))
   })
 
-  it('гостевой бар переносится в аккаунт один раз, а не при каждой загрузке', async () => {
+  it('перенесённый гостевой бар очищается, дальше бар — серверный', async () => {
     localStorage.setItem(STORAGE_KEYS.bar, JSON.stringify(['lime', 'mint']))
     const fetchMock = mockCatalogApi({ user: USER })
     const first = renderApp('/ru')
     await waitFor(() => expect(calls(fetchMock, '/me/bar/merge')).toHaveLength(1))
-    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.barMerged)).not.toBeNull())
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.bar)).toBeNull())
+    // Счётчик в шапке — по серверному бару.
+    expect(await screen.findByText(/2 ингредиента в баре/)).toBeInTheDocument()
     first.unmount()
-    // Новая загрузка: перенесённое не отправляется; добавленное после — да.
-    localStorage.setItem(STORAGE_KEYS.bar, JSON.stringify(['lime', 'mint', 'soda-water']))
+    // Новая загрузка: переносить нечего.
     renderApp('/ru')
-    await waitFor(() => expect(calls(fetchMock, '/me/bar/merge')).toHaveLength(2))
-    expect(calls(fetchMock, '/me/bar/merge')[1].body).toEqual({ ingredients: ['soda-water'] })
+    await screen.findByText(/2 ингредиента в баре/)
+    expect(calls(fetchMock, '/me/bar/merge')).toHaveLength(1)
   })
 
   it('единицы берутся из профиля, а не из браузера', async () => {

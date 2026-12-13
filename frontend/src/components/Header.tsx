@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, useLocation } from 'react-router'
 import { useSession } from '../auth/session'
-import { useBar } from '../bar/barStore'
+import { useBar } from '../bar/useBar'
 import { localePath, useLanguage } from '../i18n/useLanguage'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { SearchBox } from './SearchBox'
@@ -11,6 +11,11 @@ const NAV = [
   { path: '/cocktails', key: 'nav.cocktails' },
   { path: '/ingredients', key: 'nav.ingredients' },
   { path: '/bar', key: 'nav.bar' },
+] as const
+/** Только для вошедших. */
+const PERSONAL_NAV = [
+  { path: '/favorites', key: 'nav.favorites' },
+  { path: '/shopping-list', key: 'nav.shopping' },
 ] as const
 
 export function Header() {
@@ -31,8 +36,8 @@ export function Header() {
           <SearchBox />
         </div>
         <nav aria-label={t('nav.label')} className="w-full sm:w-auto">
-          <ul className="flex gap-4">
-            {NAV.map(({ path, key }) => (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+            {[...NAV, ...(user ? PERSONAL_NAV : [])].map(({ path, key }) => (
               <li key={path}>
                 <NavLink
                   to={localePath(language, path)}

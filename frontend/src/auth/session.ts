@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
 import { apiGet, apiSend, onSessionLost, refreshSession } from '../api/client'
 import { forgetGuestBar } from '../bar/barStore'
+import { BAR_KEY, resetBarSync } from '../bar/serverBarSync'
 import type { Language } from '../i18n/languages'
 import { useLanguage } from '../i18n/useLanguage'
 
@@ -60,8 +61,10 @@ export function useUser(): Profile | null {
   return useSession().data?.user ?? null
 }
 
-/** Личные данные из кеша — прочь (на этапе 8 их станет больше). */
+/** Личные данные (бар, избранное, оценки, покупки) из кеша — прочь. */
 function dropPersonalData(queryClient: ReturnType<typeof useQueryClient>) {
+  // Сначала очередь записей бара: её ответы не должны вернуть кеш прежнего пользователя.
+  resetBarSync()
   queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === 'me' })
 }
 
@@ -90,6 +93,9 @@ export function useAuthActions() {
       // вернуться позже и затереть только что вошедшего пользователя. Ждём отмены:
       // её откат состояния асинхронный и иначе затёр бы запись ниже.
       await queryClient.cancelQueries({ queryKey: SESSION_KEY })
+      // Вошёл другой (или вышел) — личные данные прежнего не должны ему достаться.
+      const previous = queryClient.getQueryData<Session>(SESSION_KEY)?.user?.id ?? null
+      if (previous !== (user?.id ?? null)) dropPersonalData(queryClient)
       queryClient.setQueryData<Session>(SESSION_KEY, (old) => ({
         google: old?.google ?? false,
         user,
@@ -157,8 +163,15 @@ export function useAuthActions() {
         dropPersonalData(queryClient)
         forgetGuestBar()
       },
-      mergeBar(ingredients: readonly string[]) {
-        return send<{ ingredients: string[] }>('POST', '/me/bar/merge', { ingredients })
+      /** Гостевой бар — в аккаунт; ответ (весь серверный бар) сразу в кеш. */
+      async mergeBar(ingredients: readonly string[]) {
+        const state = await send<{ ingredients: string[] }>('POST', '/me/bar/merge', {
+          ingredients,
+        })
+        // Пока шёл перенос, могли выйти: бар уже не этого пользователя.
+        if (!queryClient.getQueryData<Session>(SESSION_KEY)?.user) return
+        await queryClient.cancelQueries({ queryKey: BAR_KEY })
+        queryClient.setQueryData(BAR_KEY, state.ingredients)
       },
     }),
     [setUser, send, language, queryClient],

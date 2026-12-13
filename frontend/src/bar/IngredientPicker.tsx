@@ -9,7 +9,8 @@ import { Picture } from '../components/Picture'
 import { Loading, LoadError } from '../components/QueryState'
 import { ingredientImage } from '../lib/images'
 import { useDebounced } from '../lib/useDebounced'
-import { MAX_BAR_SIZE, useBar } from './barStore'
+import { MAX_BAR_SIZE } from './barStore'
+import { useBar } from './useBar'
 
 const PAGE_SIZE = 36
 

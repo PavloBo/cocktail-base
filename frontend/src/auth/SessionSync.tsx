@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useAgeGate } from '../age-gate/context'
-import { markBarMerged, readBarSnapshot, unmergedBar } from '../bar/barStore'
+import { forgetGuestBar, readBarSnapshot } from '../bar/barStore'
 import { STORAGE_KEYS, writeStorage } from '../lib/storage'
 import { useTheme } from '../theme/context'
 import { useAuthActions, useSessionLost, useUser } from './session'
@@ -8,13 +8,28 @@ import { useAuthActions, useSessionLost, useUser } from './session'
 /**
  * Что делать, когда пользователь вошёл (любым способом, в том числе через Google
  * и при открытии сайта с живой сессией) — один раз на пользователя за загрузку:
- * - гостевой бар добавляется к серверному (SPEC §4.9; показ серверного бара — этап 8),
- *   каждый ингредиент — один раз: удалённое из серверного бара не вернётся;
+ * - гостевой бар добавляется к серверному (SPEC §4.9) и очищается: дальше бар
+ *   вошедшего — серверный, а удалённое из него не вернётся при следующем входе;
  * - подтверждение 18+ переносится в аккаунт и обратно (SPEC §10);
  * - тема: выбранная в профиле важнее, «как в системе» в профиле — берётся из браузера;
  * - единицы: всегда из профиля (у них нет значения «не выбрано»).
  * Дальше смена темы в шапке сохраняется и в профиль.
  */
+// Перенос не прошёл (сеть) — повторяем в этой же загрузке: иначе гостевой бар
+// перенёсся бы при следующей и вернул то, что успели убрать из серверного.
+const MERGE_RETRY_DELAYS = [2_000, 10_000, 30_000]
+
+function mergeGuestBar(merge: (slugs: readonly string[]) => Promise<void>, attempt = 0) {
+  const bar = readBarSnapshot()
+  if (!bar.length) return
+  merge(bar)
+    .then(forgetGuestBar)
+    .catch(() => {
+      const delay = MERGE_RETRY_DELAYS[attempt]
+      if (delay !== undefined) setTimeout(() => mergeGuestBar(merge, attempt + 1), delay)
+    })
+}
+
 export function SessionSync() {
   useSessionLost()
   const user = useUser()
@@ -31,14 +46,7 @@ export function SessionSync() {
     if (syncedFor.current === user.id) return
     syncedFor.current = user.id
 
-    const userId = user.id
-    const bar = unmergedBar(userId)
-    if (bar.length) {
-      void actions
-        .mergeBar(bar)
-        .then(() => markBarMerged(userId, readBarSnapshot()))
-        .catch(() => undefined)
-    }
+    mergeGuestBar(actions.mergeBar)
 
     if (ageGate.status === 'confirmed' && !user.age_confirmed) {
       void actions.confirmAge().catch(() => undefined)

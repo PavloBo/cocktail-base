@@ -6,9 +6,12 @@ import type { IngredientRef, MatchResult } from '../api/types'
 import { CocktailCard } from '../components/CocktailCard'
 import { Pagination } from '../components/Pagination'
 import { Loading, LoadError } from '../components/QueryState'
+import { useSession } from '../auth/session'
 import { localePath, useLanguage } from '../i18n/useLanguage'
 import { isOutOfRange } from '../lib/pagination'
-import { MATCH_GROUPS as GROUPS, useBar } from './barStore'
+import { shoppingError, usePersonalActions } from '../personal/api'
+import { MATCH_GROUPS as GROUPS } from './barStore'
+import { useBar } from './useBar'
 
 const PAGE_SIZE = 12
 
@@ -167,6 +170,64 @@ function MatchDetails({
           ↺ {t('bar.substitution', { substitute: substitute.name, ingredient: ingredient.name })}
         </p>
       ))}
+      {result.missing.length > 0 && (
+        <ShoppingShortcut slug={result.cocktail.slug} name={result.cocktail.name} />
+      )}
+    </div>
+  )
+}
+
+/** Недостающее для коктейля — в список покупок (только для вошедших). */
+function ShoppingShortcut({ slug, name }: { slug: string; name: string }) {
+  const { t } = useTranslation()
+  const language = useLanguage()
+  const session = useSession()
+  const actions = usePersonalActions()
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'full' | 'error'>('idle')
+  // Кнопка сменяется ссылкой на список — фокус переводим на неё, а не в начало страницы.
+  const link = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    if (state === 'done') link.current?.focus()
+  }, [state])
+  if (!session.data?.user) return null
+  const add = async () => {
+    setState('busy')
+    try {
+      await actions.addToShopping([slug])
+      setState('done')
+    } catch (error) {
+      setState(shoppingError(error))
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-2">
+      {state === 'done' ? (
+        <Link
+          ref={link}
+          to={localePath(language, '/shopping-list')}
+          aria-label={`${t('personal.inShopping')}. ${t('personal.openShoppingListFor')}`}
+          className="link text-success"
+        >
+          {t('personal.inShopping')}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          disabled={state === 'busy'}
+          onClick={() => void add()}
+          aria-label={t('personal.toShoppingFor', { name })}
+          className="link disabled:opacity-50"
+        >
+          {t('personal.toShopping')}
+        </button>
+      )}
+      <span role="status" className="text-warning">
+        {state === 'full'
+          ? t('personal.shoppingFull')
+          : state === 'error'
+            ? t('personal.saveError')
+            : ''}
+      </span>
     </div>
   )
 }

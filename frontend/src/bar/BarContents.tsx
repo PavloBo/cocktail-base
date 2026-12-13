@@ -5,7 +5,8 @@ import { useAgeGate } from '../age-gate/context'
 import { useIngredients } from '../api/catalog'
 import { FallbackMark } from '../components/Badges'
 import { localePath, useLanguage } from '../i18n/useLanguage'
-import { MAX_BAR_SIZE, useBar } from './barStore'
+import { MAX_BAR_SIZE } from './barStore'
+import { useBar } from './useBar'
 
 type Focus = 'confirm' | 'clear' | 'undo' | 'heading' | null
 

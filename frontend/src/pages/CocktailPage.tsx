@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { useCocktail } from '../api/catalog'
 import type { CocktailDetail, RecipeLine } from '../api/types'
-import { useBar } from '../bar/barStore'
+import { useBar } from '../bar/useBar'
 import { FallbackMark } from '../components/Badges'
 import { DetailState } from '../components/DetailState'
 import { Picture } from '../components/Picture'
@@ -18,6 +18,8 @@ import {
   type UnitSystem,
 } from '../lib/units'
 import { useUnitSystem } from '../lib/useUnitSystem'
+import { useCocktailPersonal } from '../personal/api'
+import { FavoriteButton, RatingSection, ShoppingButton } from '../personal/CocktailActions'
 
 /** Без количества «по вкусу» звучит странно: лёд просто кладут. */
 const NO_AMOUNT_HINT = new Set(['ice', 'crushed-ice', 'ice-cubes'])
@@ -44,6 +46,8 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
   const language = useLanguage()
   const [servings, setServings] = useState(1)
   const [system, setSystem] = useUnitSystem()
+  // Что из этого коктейля уже в списке покупок (только у вошедшего).
+  const shopping = useCocktailPersonal(cocktail.slug).data?.shopping
   const ids = {
     servings: useId(),
     units: useId(),
@@ -96,6 +100,9 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
               ))}
             </ul>
           )}
+          <div className="mt-4 empty:hidden">
+            <FavoriteButton slug={cocktail.slug} />
+          </div>
           {facts.length > 0 && (
             <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
               {facts.map(([label, value]) => (
@@ -178,9 +185,11 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
                 line={line}
                 servings={servings}
                 system={system}
+                inShopping={shopping?.includes(line.ingredient.slug) ?? false}
               />
             ))}
           </ul>
+          <ShoppingButton slug={cocktail.slug} />
         </section>
 
         {cocktail.instructions.length > 0 && (
@@ -204,6 +213,8 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
             <p className="mt-3 whitespace-pre-line">{cocktail.description}</p>
           </section>
         )}
+
+        <RatingSection slug={cocktail.slug} />
       </div>
     </article>
   )
@@ -213,10 +224,12 @@ function IngredientLine({
   line,
   servings,
   system,
+  inShopping,
 }: {
   line: RecipeLine
   servings: number
   system: UnitSystem
+  inShopping: boolean
 }) {
   const { t, i18n } = useTranslation()
   const language = useLanguage()
@@ -264,6 +277,9 @@ function IngredientLine({
               </svg>
               {t('cocktail.inBar')}
             </span>
+          )}
+          {inShopping && !inBar && (
+            <span className="ml-2 text-sm text-muted">· {t('personal.inShoppingList')}</span>
           )}
           {substituteInBar && (
             <span className="ml-2 text-sm text-muted">

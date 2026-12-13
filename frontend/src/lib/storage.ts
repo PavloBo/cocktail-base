@@ -23,6 +23,4 @@ export const STORAGE_KEYS = {
   ageGate: 'drink.ageGate',
   units: 'drink.units',
   bar: 'drink.bar',
-  /** Что из гостевого бара уже перенесено в аккаунт: {user, slugs}. */
-  barMerged: 'drink.barMerged',
 } as const

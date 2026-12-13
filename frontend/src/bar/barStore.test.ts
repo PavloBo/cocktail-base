@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '../lib/storage'
-import { MAX_BAR_SIZE, parseBar, resetBarMemory, useBar } from './barStore'
+import { MAX_BAR_SIZE, parseBar, resetBarMemory, useGuestBar } from './barStore'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -24,9 +24,9 @@ describe('parseBar', () => {
   })
 })
 
-describe('useBar', () => {
+describe('useGuestBar', () => {
   it('добавляет, убирает, сохраняет в localStorage', () => {
-    const { result } = renderHook(() => useBar())
+    const { result } = renderHook(() => useGuestBar())
     act(() => result.current.add('lime'))
     act(() => result.current.toggle('mint'))
     expect(result.current.slugs).toEqual(['lime', 'mint'])
@@ -40,14 +40,14 @@ describe('useBar', () => {
   })
 
   it('два хука видят одно и то же', () => {
-    const first = renderHook(() => useBar())
-    const second = renderHook(() => useBar())
+    const first = renderHook(() => useGuestBar())
+    const second = renderHook(() => useGuestBar())
     act(() => first.result.current.add('lime'))
     expect(second.result.current.slugs).toEqual(['lime'])
   })
 
   it('подхватывает изменения из другой вкладки', () => {
-    const { result } = renderHook(() => useBar())
+    const { result } = renderHook(() => useGuestBar())
     act(() => {
       localStorage.setItem(STORAGE_KEYS.bar, '["gin"]')
       window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEYS.bar }))
@@ -60,7 +60,7 @@ describe('useBar', () => {
       STORAGE_KEYS.bar,
       JSON.stringify(Array.from({ length: MAX_BAR_SIZE }, (_, i) => `i${i}`)),
     )
-    const { result } = renderHook(() => useBar())
+    const { result } = renderHook(() => useGuestBar())
     expect(result.current.isFull).toBe(true)
     act(() => result.current.add('one-more'))
     expect(result.current.slugs).toHaveLength(MAX_BAR_SIZE)
@@ -70,7 +70,7 @@ describe('useBar', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('quota', 'QuotaExceededError')
     })
-    const { result } = renderHook(() => useBar())
+    const { result } = renderHook(() => useGuestBar())
     act(() => result.current.add('lime'))
     act(() => result.current.add('mint'))
     expect(result.current.slugs).toEqual(['lime', 'mint'])
@@ -82,7 +82,7 @@ describe('useBar', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('quota', 'QuotaExceededError')
     })
-    const { result } = renderHook(() => useBar())
+    const { result } = renderHook(() => useGuestBar())
     act(() => result.current.add('lime'))
     expect(result.current.slugs).toEqual(['rum', 'lime'])
   })
