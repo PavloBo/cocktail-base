@@ -12,7 +12,9 @@ import {
   useImportStatus,
   useTranslationQueue,
   type AdminLocale,
+  type AdminUser,
 } from './api'
+import { useDebounced } from '../lib/useDebounced'
 import { AdminError, PageTitle } from './ui'
 
 /** Очередь переводов: чего нет на языке или что не проверено. */
@@ -167,13 +169,77 @@ export function ImportPage() {
   )
 }
 
+/**
+ * Роль пользователя: смена — в два шага («Сделать администратором» → «Да»), чтобы
+ * случайное нажатие не раздало и не отняло права. Свою роль менять нельзя.
+ */
+function RoleCell({
+  user,
+  isMe,
+  pending,
+  onChange,
+}: {
+  user: AdminUser
+  isMe: boolean
+  pending: boolean
+  onChange: (role: AdminUser['role']) => void
+}) {
+  const { t } = useTranslation()
+  const [asking, setAsking] = useState(false)
+  const next = user.role === 'admin' ? 'user' : 'admin'
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span>{t(`admin.users.roles.${user.role}`)}</span>
+      {isMe ? (
+        <span className="text-xs text-muted">{t('admin.users.you')}</span>
+      ) : asking ? (
+        <>
+          <span className="text-sm">
+            {t(next === 'admin' ? 'admin.users.confirmGrant' : 'admin.users.confirmRevoke', {
+              email: user.email,
+            })}
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary px-3 py-1 text-sm"
+            disabled={pending}
+            onClick={() => {
+              onChange(next)
+              setAsking(false)
+            }}
+          >
+            {t('admin.users.confirm')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary px-3 py-1 text-sm"
+            onClick={() => setAsking(false)}
+          >
+            {t('admin.cancel')}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="link text-sm"
+          aria-label={`${t(next === 'admin' ? 'admin.users.grant' : 'admin.users.revoke')}: ${user.email}`}
+          onClick={() => setAsking(true)}
+        >
+          {t(next === 'admin' ? 'admin.users.grant' : 'admin.users.revoke')}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Пользователи: поиск и смена роли (свою — нельзя). */
 export function UsersPage() {
   const { t, i18n } = useTranslation()
   const me = useUser()
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const users = useAdminUsers(q, page)
+  // Поиск — после паузы в наборе, а не запросом на каждую букву.
+  const users = useAdminUsers(useDebounced(q.trim(), 250), page)
   const setRole = useAdminMutation(adminApi.setRole)
   const pages = users.data ? Math.max(1, Math.ceil(users.data.total / users.data.page_size)) : 1
 
@@ -218,18 +284,12 @@ export function UsersPage() {
                   {new Date(user.created_at).toLocaleDateString(i18n.language)}
                 </td>
                 <td className="py-2">
-                  <select
-                    aria-label={`${t('admin.users.role')}: ${user.email}`}
-                    className={`${INPUT_CLASS} w-auto py-1`}
-                    value={user.role}
-                    disabled={user.id === me?.id || setRole.isPending}
-                    onChange={(event) =>
-                      setRole.mutate({ id: user.id, role: event.target.value as 'user' | 'admin' })
-                    }
-                  >
-                    <option value="user">{t('admin.users.roles.user')}</option>
-                    <option value="admin">{t('admin.users.roles.admin')}</option>
-                  </select>
+                  <RoleCell
+                    user={user}
+                    isMe={user.id === me?.id}
+                    pending={setRole.isPending}
+                    onChange={(role) => setRole.mutate({ id: user.id, role })}
+                  />
                 </td>
               </tr>
             ))}

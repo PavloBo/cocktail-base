@@ -489,7 +489,11 @@
       "too_large": "The file or request is too large.",
       "invalid_input": "Check the fields",
       "not_found": "Not found.",
-      "unknown": "Something went wrong. Please try again."
+      "unknown": "Something went wrong. Please try again.",
+      "conflict": "The record was changed or deleted meanwhile. Reload the page.",
+      "last_admin": "The site can't be left without administrators.",
+      "admin_required": "You are no longer an administrator.",
+      "csrf_failed": "The session is out of date. Reload the page."
     },
     "translationState": {
       "reviewed": "reviewed",
@@ -554,7 +558,8 @@
       "addLine": "Add ingredient",
       "deleteHint": "A TheCocktailDB cocktail: once deleted, the import won't bring it back.",
       "count_one": "{{count}} cocktail",
-      "count_other": "{{count}} cocktails"
+      "count_other": "{{count}} cocktails",
+      "deleteLoses": "Users will lose {{favorites}} favorites and {{ratings}} ratings and notes."
     },
     "ingredients": {
       "new": "New ingredient",
@@ -565,7 +570,9 @@
       "usedIn_one": "In {{count}} recipe",
       "usedIn_other": "In {{count}} recipes",
       "count_one": "{{count}} ingredient",
-      "count_other": "{{count}} ingredients"
+      "count_other": "{{count}} ingredients",
+      "inPrivate_one": "also in {{count}} private recipe",
+      "inPrivate_other": "also in {{count}} private recipes"
     },
     "taxonomy": {
       "new": "Add",
@@ -588,7 +595,7 @@
       "filter": "ingredient slug"
     },
     "import": {
-      "hint": "Loads new cocktails and ingredients from TheCocktailDB. Records already imported aren't overwritten, and cocktails deleted here don't come back. Takes a few minutes.",
+      "hint": "Loads new cocktails and ingredients from TheCocktailDB. Records already imported aren't overwritten, and cocktails, categories and tags deleted here don't come back. Takes a few minutes; content can't be edited while it runs.",
       "start": "Run import",
       "states": {
         "idle": "No import has run yet.",
@@ -606,7 +613,14 @@
       "roles": {
         "user": "User",
         "admin": "Administrator"
-      }
-    }
+      },
+      "you": "you",
+      "grant": "Make administrator",
+      "revoke": "Revoke administrator",
+      "confirmGrant": "Make {{email}} an administrator?",
+      "confirmRevoke": "Revoke administrator rights from {{email}}?",
+      "confirm": "Yes"
+    },
+    "removeTranslation": "Remove translation"
   }
 }

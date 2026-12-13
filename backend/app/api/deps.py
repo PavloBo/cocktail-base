@@ -137,8 +137,17 @@ def get_current_user(
 OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 
 
-def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
-    """Админка (SPEC §2): гостю — 401, вошедшему не администратору — 403."""
+def require_admin(
+    user: Annotated[User, Depends(get_current_user)],
+    x_viewer: Annotated[str | None, Header(include_in_schema=False)] = None,
+) -> User:
+    """Админка (SPEC §2): гостю — 401, вошедшему не администратору — 403.
+
+    Клиент кеширует ответы админки под id вошедшего (`X-Viewer`): если в соседней
+    вкладке вошёл другой, расхождение — 401 `session_expired`, как в остальном API.
+    """
+    if x_viewer is not None and x_viewer != str(user.id):
+        raise HTTPException(status_code=401, detail="session_expired")
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="admin_required")
     return user

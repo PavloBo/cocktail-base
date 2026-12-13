@@ -189,12 +189,24 @@ class CocktailDBImporter:
             if cocktail.external_id:
                 self.cocktails_by_ext[cocktail.external_id] = cocktail
 
+    @property
+    def first_run(self) -> bool:
+        """Импорт ещё ни разу не проходил (нет ни одного коктейля из источника).
+
+        Категории и теги сида импорт создаёт только тогда: потом их правит админка,
+        и удалённые или переименованные возвращаться не должны.
+        """
+        return not self.cocktails_by_ext
+
     def _ensure_categories(self) -> None:
         # Импорт самодостаточен: на пустой базе создаёт и категории из сида.
         required = {c.slug: (c.sort_order, c.names) for c in SEED_CATEGORIES} | EXTRA_CATEGORIES
         for slug, (sort_order, names) in required.items():
             if slug in self.categories:
                 self.report.unchanged["category"] += 1
+                continue
+            if not self.first_run:
+                self.report.excluded["category"] += 1
                 continue
             category = IngredientCategory(slug=slug, sort_order=sort_order)
             for locale, name in names.items():
@@ -210,6 +222,9 @@ class CocktailDBImporter:
         for slug, (kind, names) in required.items():
             if slug in self.tags:
                 self.report.unchanged["tag"] += 1
+                continue
+            if not self.first_run:
+                self.report.excluded["tag"] += 1
                 continue
             tag = Tag(slug=slug, kind=kind)
             for locale, name in names.items():
@@ -319,7 +334,7 @@ class CocktailDBImporter:
             is_basic=is_basic,
             abv=abv if is_alcoholic else None,
             image_url=clip(ingredient_image_url(name), Ingredient, "image_url"),
-            category=self.categories[category],
+            category=self.categories.get(category),  # категорию могли удалить в админке
         )
         description_raw = info.get("strDescription")
         description = description_raw.strip() if isinstance(description_raw, str) else ""
@@ -420,7 +435,7 @@ class CocktailDBImporter:
             abv_estimate=estimate_abv(lines, method),
             image_url=image_url,
             popularity=IBA_POPULARITY if iba else 0,
-            tags=[self.tags[tag] for tag in drink_tags(category, iba, tags)],
+            tags=[self.tags[tag] for tag in drink_tags(category, iba, tags) if tag in self.tags],
         )
         cocktail.translations["en"] = CocktailTranslation(
             locale="en", name=name, instructions=split_steps(instructions), is_reviewed=True

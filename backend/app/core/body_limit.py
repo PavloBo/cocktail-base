@@ -10,19 +10,31 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_BODY_BYTES = 16 * 1024
 # Админке нужны тела крупнее: коктейль на трёх языках с шагами (JSON) и фото.
-# Фото читается уже после проверки роли, JSON админки — небольшой.
+# FastAPI разбирает JSON до зависимостей (то есть до проверки роли), поэтому
+# увеличенный лимит — только запросам с cookie сессии: гость его не получит.
+# Подделать cookie можно, но тогда это просто чуть больший лимит без доступа.
 ADMIN_PREFIX = "/api/v1/admin/"
 ADMIN_BODY_BYTES = 256 * 1024
 UPLOAD_PATH = "/api/v1/admin/uploads"
 UPLOAD_BODY_BYTES = 5 * 1024 * 1024
+SESSION_COOKIE = "access_token"
 
 
-def body_limit(path: str, default: int) -> int:
-    if path == UPLOAD_PATH:
-        return UPLOAD_BODY_BYTES
-    if path.startswith(ADMIN_PREFIX):
-        return ADMIN_BODY_BYTES
-    return default
+def _has_cookie(scope: Scope, name: str) -> bool:
+    prefix = f"{name}="
+    for header, value in scope.get("headers", []):
+        if header == b"cookie" and any(
+            part.strip().startswith(prefix) for part in value.decode("latin-1").split(";")
+        ):
+            return True
+    return False
+
+
+def body_limit(scope: Scope, default: int) -> int:
+    path = scope.get("path", "")
+    if not path.startswith(ADMIN_PREFIX) or not _has_cookie(scope, SESSION_COOKIE):
+        return default
+    return UPLOAD_BODY_BYTES if path == UPLOAD_PATH else ADMIN_BODY_BYTES
 
 
 class BodyTooLarge(Exception):
@@ -53,7 +65,7 @@ class BodyLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        max_bytes = body_limit(scope.get("path", ""), self.max_bytes)
+        max_bytes = body_limit(scope, self.max_bytes)
         for name, value in scope.get("headers", []):
             if name == b"content-length":
                 try:

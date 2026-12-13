@@ -115,6 +115,10 @@ class AdminCocktailIn(StrictModel):
         for line in self.ingredients:
             if line.amount is not None and line.unit is None:
                 raise ValueError("amount needs a unit")
+            # Как в своих рецептах: единица без числа — только «долить» (top);
+            # иначе количество пишется текстом (так его сохраняет импорт).
+            if line.amount is None and line.unit not in (None, "top") and not line.amount_text:
+                raise ValueError("a unit without an amount must be 'top'")
         return self
 
 
@@ -149,6 +153,8 @@ class AdminCocktailOut(BaseModel):
     is_alcoholic_override: bool | None
     tags: list[str]
     ingredients: list[AdminLineOut]
+    favorite_count: int = Field(0, description="У скольких пользователей в избранном")
+    rating_count: int = Field(0, description="Сколько оценок и заметок")
     updated_at: datetime
 
 
@@ -215,7 +221,10 @@ class AdminIngredientOut(BaseModel):
     abv: float | None
     is_basic: bool
     image_url: str | None
-    cocktail_count: int = Field(description="В скольких рецептах (и публичных, и своих)")
+    cocktail_count: int = Field(description="В скольких публичных коктейлях")
+    private_recipe_count: int = Field(
+        description="В скольких личных рецептах пользователей (удалить тогда нельзя)"
+    )
     updated_at: datetime
 
 
@@ -233,7 +242,7 @@ class AdminCategoryOut(BaseModel):
     slug: str
     sort_order: int
     translations: dict[str, str]
-    ingredient_count: int
+    ingredient_count: int = Field(description="Ингредиентов с ней, включая личные")
 
 
 class AdminTagIn(StrictModel):

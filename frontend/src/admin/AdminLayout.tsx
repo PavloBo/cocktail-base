@@ -22,12 +22,18 @@ const SECTIONS = [
  */
 export function AdminLayout() {
   const { t } = useTranslation()
-  const language = useLanguage()
   const session = useSession()
-  useDocumentTitle(t('admin.title'))
 
   if (session.isPending) return <p className="text-muted">{t('common.loading')}</p>
+  // Не-админу — обычная 404, и заголовок вкладки тоже от неё.
   if (session.data?.user?.role !== 'admin') return <NotFoundPage />
+  return <AdminShell />
+}
+
+function AdminShell() {
+  const { t } = useTranslation()
+  const language = useLanguage()
+  useDocumentTitle(t('admin.title'))
 
   return (
     <div className="flex flex-col gap-6 md:flex-row">

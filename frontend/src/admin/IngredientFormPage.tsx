@@ -1,5 +1,5 @@
 import { INPUT_CLASS } from '../account/Form'
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { localePath, useLanguage } from '../i18n/useLanguage'
@@ -14,8 +14,11 @@ import {
   type AdminLocale,
   type IngredientTranslation,
 } from './api'
+import { LeaveWarning } from '../components/LeaveWarning'
 import { ImageField } from './ImageField'
-import { AdminError, ConfirmDelete, Labeled, PageTitle } from './ui'
+import { parseNumber } from './numbers'
+import { AdminError, ConfirmDelete, InvalidFields, Labeled, PageTitle } from './ui'
+import { useUnsavedGuard } from './useUnsavedGuard'
 
 interface Draft {
   slug: string
@@ -68,7 +71,7 @@ function toInput(draft: Draft): AdminIngredientInput {
     translations,
     category: draft.category || null,
     is_alcoholic: draft.is_alcoholic,
-    abv: draft.is_alcoholic && abv ? Number(abv.replace(',', '.')) : null,
+    abv: draft.is_alcoholic && abv ? (parseNumber(abv) ?? null) : null,
     is_basic: draft.is_basic,
     image_url: draft.image_url || null,
   }
@@ -81,12 +84,22 @@ function IngredientForm({ ingredient }: { ingredient: AdminIngredient | null }) 
   const categories = useAdminCategories()
   const [draft, setDraft] = useState(() => toDraft(ingredient))
   const [saved, setSaved] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [invalid, setInvalid] = useState<string[]>([])
+  const [leaveTo, setLeaveTo] = useState<string | null>(null)
   const save = useAdminMutation(adminApi.saveIngredient)
-  const remove = useAdminMutation(adminApi.deleteIngredient)
+  const remove = useAdminMutation(adminApi.deleteIngredient, { removes: 'ingredients' })
+  const blocker = useUnsavedGuard(dirty)
   const id = useId()
+
+  // Переход после сохранения или удаления — когда форма уже не «грязная».
+  useEffect(() => {
+    if (leaveTo) void navigate(localePath(language, leaveTo), { replace: true })
+  }, [leaveTo, language, navigate])
 
   const update = (patch: Partial<Draft>) => {
     setSaved(false)
+    setDirty(true)
     setDraft((current) => ({ ...current, ...patch }))
   }
   const updateTranslation = (locale: AdminLocale, patch: Partial<Draft['translations']['en']>) =>
@@ -99,15 +112,23 @@ function IngredientForm({ ingredient }: { ingredient: AdminIngredient | null }) 
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    const found: string[] = []
+    for (const locale of ADMIN_LOCALES) {
+      const value = draft.translations[locale]
+      if (!value.name.trim() && (locale === 'en' || value.description.trim()))
+        found.push(`${t('admin.name')} (${t(`admin.locales.${locale}`)})`)
+    }
+    if (draft.is_alcoholic && parseNumber(draft.abv) === undefined)
+      found.push(t('admin.ingredients.abv'))
+    setInvalid(found)
+    if (found.length > 0) return
     save.mutate(
       { id: ingredient?.id ?? null, body: toInput(draft) },
       {
         onSuccess: (result) => {
           setSaved(true)
-          if (!ingredient)
-            void navigate(localePath(language, `/admin/ingredients/${result.id}`), {
-              replace: true,
-            })
+          setDirty(false)
+          if (!ingredient) setLeaveTo(`/admin/ingredients/${result.id}`)
         },
       },
     )
@@ -175,6 +196,8 @@ function IngredientForm({ ingredient }: { ingredient: AdminIngredient | null }) 
       {ingredient && (
         <p className="text-sm text-muted">
           {t('admin.ingredients.usedIn', { count: ingredient.cocktail_count })}
+          {ingredient.private_recipe_count > 0 &&
+            ` · ${t('admin.ingredients.inPrivate', { count: ingredient.private_recipe_count })}`}
           {ingredient.external_id && ` · TheCocktailDB #${ingredient.external_id}`}
         </p>
       )}
@@ -222,13 +245,26 @@ function IngredientForm({ ingredient }: { ingredient: AdminIngredient | null }) 
               />
               {t('admin.reviewed')}
             </label>
+            {locale !== 'en' && (value.name || value.description) && (
+              <button
+                type="button"
+                className="link self-start text-sm"
+                onClick={() => updateTranslation(locale, { name: '', description: '' })}
+              >
+                {t('admin.removeTranslation')}
+              </button>
+            )}
           </fieldset>
         )
       })}
 
       <ImageField value={draft.image_url} onChange={(image_url) => update({ image_url })} />
 
+      <InvalidFields fields={invalid} />
       <AdminError error={save.error ?? remove.error} />
+      {blocker.state === 'blocked' && (
+        <LeaveWarning onLeave={() => blocker.proceed()} onStay={() => blocker.reset()} />
+      )}
       {saved && (
         <p role="status" className="text-sm text-accent">
           {t('admin.saved')}
@@ -257,7 +293,10 @@ function IngredientForm({ ingredient }: { ingredient: AdminIngredient | null }) 
                 pending={remove.isPending}
                 onConfirm={() =>
                   remove.mutate(ingredient.id, {
-                    onSuccess: () => void navigate(localePath(language, '/admin/ingredients')),
+                    onSuccess: () => {
+                      setDirty(false)
+                      setLeaveTo('/admin/ingredients')
+                    },
                   })
                 }
               />

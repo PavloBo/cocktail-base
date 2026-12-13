@@ -8,7 +8,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import AdminUser, DbSession, Locale
@@ -35,7 +36,7 @@ from app.schemas.admin import (
     UploadOut,
 )
 from app.services import admin
-from app.services.admin_jobs import BadImage, ImportRunning, save_image
+from app.services.admin_jobs import BadImage, ImportRunning, import_locked, save_image
 from app.services.catalog import NotFound
 from app.services.recipes import UnknownReference
 
@@ -46,6 +47,28 @@ SlugPath = Annotated[str, Path(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length
 SearchText = Annotated[str | None, Query(max_length=100)]
 PageNumber = Annotated[int, Query(ge=1, le=10_000)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
+
+
+def _no_import(request: Request, db: DbSession, _: AdminUser) -> None:
+    """Пока идёт импорт, контент не правится: импорт записывает всё одной транзакцией
+    в конце и затёр бы правки (или упал бы на них целиком)."""
+    if request.app.state.import_job.running or import_locked(db):
+        raise HTTPException(status_code=409, detail="import_running")
+
+
+# Изменения контента (коктейли, ингредиенты, категории, теги, замены).
+ContentWrite = Depends(_no_import)
+
+
+def _integrity_code(exc: IntegrityError) -> str:
+    """Код по имени нарушенного ограничения: slug занят — или прочий конфликт
+    (запись изменили или удалили параллельно)."""
+    constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None) or ""
+    return (
+        "slug_taken"
+        if constraint.startswith("uq_") and constraint.endswith("_slug")
+        else "conflict"
+    )
 
 
 @contextmanager
@@ -61,10 +84,10 @@ def _errors(db: DbSession) -> Iterator[None]:
         raise HTTPException(
             status_code=422, detail={"code": exc.code, "values": exc.values}
         ) from None
-    except IntegrityError:
-        # Гонка двух сохранений с одним slug: проверка прошла у обоих, БД — нет.
+    except IntegrityError as exc:
+        # Гонка двух сохранений: проверка в коде прошла у обоих, ограничение БД — нет.
         db.rollback()
-        raise HTTPException(status_code=409, detail="slug_taken") from None
+        raise HTTPException(status_code=409, detail=_integrity_code(exc)) from None
 
 
 # --- Коктейли ---------------------------------------------------------------
@@ -82,7 +105,9 @@ def list_cocktails(
     return admin.list_cocktails(db, query=q, locale=locale, page=page, page_size=page_size)
 
 
-@router.post("/cocktails", status_code=201, response_model=AdminCocktailOut)
+@router.post(
+    "/cocktails", status_code=201, response_model=AdminCocktailOut, dependencies=[ContentWrite]
+)
 def create_cocktail(body: AdminCocktailIn, _: AdminUser, db: DbSession) -> AdminCocktailOut:
     with _errors(db):
         cocktail = admin.create_cocktail(db, body)
@@ -96,7 +121,9 @@ def get_cocktail(cocktail_id: RecordId, _: AdminUser, db: DbSession) -> AdminCoc
         return admin.get_cocktail(db, cocktail_id)
 
 
-@router.put("/cocktails/{cocktail_id}", response_model=AdminCocktailOut)
+@router.put(
+    "/cocktails/{cocktail_id}", response_model=AdminCocktailOut, dependencies=[ContentWrite]
+)
 def update_cocktail(
     cocktail_id: RecordId, body: AdminCocktailIn, _: AdminUser, db: DbSession
 ) -> AdminCocktailOut:
@@ -110,6 +137,7 @@ def update_cocktail(
     "/cocktails/{cocktail_id}",
     status_code=204,
     summary="Удалить коктейль (импорт его больше не вернёт)",
+    dependencies=[ContentWrite],
 )
 def delete_cocktail(cocktail_id: RecordId, _: AdminUser, db: DbSession) -> Response:
     with _errors(db):
@@ -133,7 +161,9 @@ def list_ingredients(
     return admin.list_ingredients(db, query=q, locale=locale, page=page, page_size=page_size)
 
 
-@router.post("/ingredients", status_code=201, response_model=AdminIngredientOut)
+@router.post(
+    "/ingredients", status_code=201, response_model=AdminIngredientOut, dependencies=[ContentWrite]
+)
 def create_ingredient(body: AdminIngredientIn, _: AdminUser, db: DbSession) -> AdminIngredientOut:
     with _errors(db):
         ingredient = admin.create_ingredient(db, body)
@@ -147,7 +177,9 @@ def get_ingredient(ingredient_id: RecordId, _: AdminUser, db: DbSession) -> Admi
         return admin.get_ingredient(db, ingredient_id)
 
 
-@router.put("/ingredients/{ingredient_id}", response_model=AdminIngredientOut)
+@router.put(
+    "/ingredients/{ingredient_id}", response_model=AdminIngredientOut, dependencies=[ContentWrite]
+)
 def update_ingredient(
     ingredient_id: RecordId, body: AdminIngredientIn, _: AdminUser, db: DbSession
 ) -> AdminIngredientOut:
@@ -161,6 +193,7 @@ def update_ingredient(
     "/ingredients/{ingredient_id}",
     status_code=204,
     responses={409: {"description": "Есть в рецептах (`ingredient_in_use`)"}},
+    dependencies=[ContentWrite],
 )
 def delete_ingredient(ingredient_id: RecordId, _: AdminUser, db: DbSession) -> Response:
     with _errors(db):
@@ -177,7 +210,9 @@ def list_categories(_: AdminUser, db: DbSession) -> list[AdminCategoryOut]:
     return admin.list_categories(db)
 
 
-@router.post("/categories", status_code=201, response_model=AdminCategoryOut)
+@router.post(
+    "/categories", status_code=201, response_model=AdminCategoryOut, dependencies=[ContentWrite]
+)
 def create_category(body: AdminCategoryIn, _: AdminUser, db: DbSession) -> AdminCategoryOut:
     with _errors(db):
         category = admin.save_category(db, body)
@@ -185,7 +220,9 @@ def create_category(body: AdminCategoryIn, _: AdminUser, db: DbSession) -> Admin
     return category
 
 
-@router.put("/categories/{category_id}", response_model=AdminCategoryOut)
+@router.put(
+    "/categories/{category_id}", response_model=AdminCategoryOut, dependencies=[ContentWrite]
+)
 def update_category(
     category_id: RecordId, body: AdminCategoryIn, _: AdminUser, db: DbSession
 ) -> AdminCategoryOut:
@@ -199,6 +236,7 @@ def update_category(
     "/categories/{category_id}",
     status_code=204,
     summary="Удалить категорию (ингредиенты останутся без категории)",
+    dependencies=[ContentWrite],
 )
 def delete_category(category_id: RecordId, _: AdminUser, db: DbSession) -> Response:
     with _errors(db):
@@ -212,7 +250,7 @@ def list_tags(_: AdminUser, db: DbSession) -> list[AdminTagOut]:
     return admin.list_tags(db)
 
 
-@router.post("/tags", status_code=201, response_model=AdminTagOut)
+@router.post("/tags", status_code=201, response_model=AdminTagOut, dependencies=[ContentWrite])
 def create_tag(body: AdminTagIn, _: AdminUser, db: DbSession) -> AdminTagOut:
     with _errors(db):
         tag = admin.save_tag(db, body)
@@ -220,7 +258,7 @@ def create_tag(body: AdminTagIn, _: AdminUser, db: DbSession) -> AdminTagOut:
     return tag
 
 
-@router.put("/tags/{tag_id}", response_model=AdminTagOut)
+@router.put("/tags/{tag_id}", response_model=AdminTagOut, dependencies=[ContentWrite])
 def update_tag(tag_id: RecordId, body: AdminTagIn, _: AdminUser, db: DbSession) -> AdminTagOut:
     with _errors(db):
         tag = admin.save_tag(db, body, tag_id)
@@ -228,7 +266,12 @@ def update_tag(tag_id: RecordId, body: AdminTagIn, _: AdminUser, db: DbSession) 
     return tag
 
 
-@router.delete("/tags/{tag_id}", status_code=204, summary="Удалить тег (и его связи)")
+@router.delete(
+    "/tags/{tag_id}",
+    status_code=204,
+    summary="Удалить тег (и его связи)",
+    dependencies=[ContentWrite],
+)
 def delete_tag(tag_id: RecordId, _: AdminUser, db: DbSession) -> Response:
     with _errors(db):
         admin.delete_tag(db, tag_id)
@@ -253,6 +296,7 @@ def list_substitutions(
     "/substitutions/{ingredient}/{substitute}",
     response_model=AdminSubstitutionOut,
     summary="Добавить или изменить замену",
+    dependencies=[ContentWrite],
 )
 def save_substitution(
     ingredient: SlugPath,
@@ -267,7 +311,9 @@ def save_substitution(
     return substitution
 
 
-@router.delete("/substitutions/{ingredient}/{substitute}", status_code=204)
+@router.delete(
+    "/substitutions/{ingredient}/{substitute}", status_code=204, dependencies=[ContentWrite]
+)
 def delete_substitution(
     ingredient: SlugPath, substitute: SlugPath, _: AdminUser, db: DbSession
 ) -> Response:
@@ -311,7 +357,8 @@ def translation_queue(
 async def upload_image(request: Request, _: AdminUser) -> UploadOut:
     data = await request.body()
     try:
-        url = save_image(request.app.state.settings.media_dir, data)
+        # Запись файла до 5 МБ — в пуле потоков, а не в цикле событий.
+        url = await run_in_threadpool(save_image, request.app.state.settings.media_dir, data)
     except BadImage:
         raise HTTPException(status_code=422, detail="unsupported_image") from None
     return UploadOut(url=url)
@@ -325,8 +372,8 @@ def _open_session(request: Request):  # type: ignore[no-untyped-def]
 
 
 @router.get("/import", response_model=ImportStatus, summary="Состояние импорта")
-def import_status(request: Request, _: AdminUser) -> ImportStatus:
-    return request.app.state.import_job.status()
+def import_status(request: Request, _: AdminUser, db: DbSession) -> ImportStatus:
+    return request.app.state.import_job.status(db)
 
 
 @router.post(
@@ -336,12 +383,12 @@ def import_status(request: Request, _: AdminUser) -> ImportStatus:
     summary="Запустить импорт TheCocktailDB в фоне",
     responses={409: {"description": "Импорт уже идёт (`import_running`)"}},
 )
-def start_import(request: Request, _: AdminUser) -> ImportStatus:
+def start_import(request: Request, _: AdminUser, db: DbSession) -> ImportStatus:
     make_source = getattr(request.app.state, "import_source", None) or (
         lambda: CocktailDBClient(DEFAULT_CACHE)
     )
     try:
-        return request.app.state.import_job.start(_open_session(request), make_source)
+        return request.app.state.import_job.start(_open_session(request), make_source, db)
     except ImportRunning:
         raise HTTPException(status_code=409, detail="import_running") from None
 

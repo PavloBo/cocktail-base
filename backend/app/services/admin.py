@@ -12,11 +12,13 @@ from app.models import (
     Cocktail,
     CocktailIngredient,
     CocktailTranslation,
+    Favorite,
     ImportExclusion,
     Ingredient,
     IngredientCategory,
     IngredientCategoryTranslation,
     IngredientTranslation,
+    RatingNote,
     Substitution,
     Tag,
     TagTranslation,
@@ -196,7 +198,15 @@ def cocktail_out(cocktail: Cocktail) -> AdminCocktailOut:
 
 
 def get_cocktail(db: Session, cocktail_id: int) -> AdminCocktailOut:
-    return cocktail_out(_public_cocktail(db, cocktail_id))
+    cocktail = cocktail_out(_public_cocktail(db, cocktail_id))
+    # Что потеряют пользователи при удалении (каскад в БД): админ видит это заранее.
+    cocktail.favorite_count = (
+        db.scalar(select(func.count()).where(Favorite.cocktail_id == cocktail_id)) or 0
+    )
+    cocktail.rating_count = (
+        db.scalar(select(func.count()).where(RatingNote.cocktail_id == cocktail_id)) or 0
+    )
+    return cocktail
 
 
 def _apply_cocktail(db: Session, cocktail: Cocktail, body: AdminCocktailIn) -> None:
@@ -321,7 +331,13 @@ def _public_ingredient(db: Session, ingredient_id: int) -> Ingredient:
 
 def get_ingredient(db: Session, ingredient_id: int) -> AdminIngredientOut:
     ingredient = _public_ingredient(db, ingredient_id)
-    count = db.scalar(select(func.count()).where(CocktailIngredient.ingredient_id == ingredient.id))
+    rows = db.execute(
+        select(Cocktail.owner_id.is_(None), func.count())
+        .join(CocktailIngredient, CocktailIngredient.cocktail_id == Cocktail.id)
+        .where(CocktailIngredient.ingredient_id == ingredient.id)
+        .group_by(Cocktail.owner_id.is_(None))
+    ).all()
+    counts = {public: n for public, n in rows}
     return AdminIngredientOut(
         id=ingredient.id,
         slug=ingredient.slug,
@@ -337,7 +353,8 @@ def get_ingredient(db: Session, ingredient_id: int) -> AdminIngredientOut:
         abv=to_float(ingredient.abv),
         is_basic=ingredient.is_basic,
         image_url=ingredient.image_url,
-        cocktail_count=count or 0,
+        cocktail_count=counts.get(True, 0),
+        private_recipe_count=counts.get(False, 0),
         updated_at=ingredient.updated_at,
     )
 
@@ -403,7 +420,7 @@ def delete_ingredient(db: Session, ingredient_id: int) -> None:
 def list_categories(db: Session) -> list[AdminCategoryOut]:
     count = (
         select(func.count())
-        .where(Ingredient.category_id == IngredientCategory.id, is_public(Ingredient))
+        .where(Ingredient.category_id == IngredientCategory.id)  # и личные: их тоже заденет
         .correlate(IngredientCategory)
         .scalar_subquery()
     )
@@ -648,9 +665,14 @@ def set_role(db: Session, admin: User, user_id: int, role: str) -> AdminUserOut:
     if user_id == admin.id:
         # Иначе последний администратор мог бы случайно запереть админку.
         raise Conflict("own_role")
+    # Администраторы — под блокировкой: два встречных понижения не оставят сайт
+    # без администраторов (иначе вернуть роль можно только через CLI на сервере).
+    admins = set(db.scalars(select(User.id).where(User.role == "admin").with_for_update()))
     user = db.get(User, user_id)
     if user is None:
         raise NotFound
+    if role != "admin" and admins <= {user_id}:
+        raise Conflict("last_admin")
     user.role = role
     db.flush()
     return _user_out(user)

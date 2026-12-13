@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiGet, apiSend, apiUpload, type Page, type QueryParams } from '../api/client'
-import { useUser } from '../auth/session'
+import { SESSION_KEY, useUser } from '../auth/session'
 import type { Language } from '../i18n/languages'
 import { useLanguage } from '../i18n/useLanguage'
 import type { RecipeUnit } from '../recipes/api'
@@ -58,6 +58,9 @@ export interface AdminCocktail extends AdminCocktailInput {
   external_id: string | null
   is_alcoholic: boolean
   ingredients: (AdminLine & { ingredient_name: string })[]
+  /** Что потеряют пользователи при удалении (избранное, оценки и заметки). */
+  favorite_count: number
+  rating_count: number
   updated_at: string
 }
 
@@ -81,6 +84,8 @@ export interface AdminIngredient extends AdminIngredientInput {
   id: number
   external_id: string | null
   cocktail_count: number
+  /** В личных рецептах пользователей (тогда удалить нельзя). */
+  private_recipe_count: number
   updated_at: string
 }
 
@@ -155,6 +160,10 @@ export const KNOWN_ERRORS = [
   'too_large',
   'invalid_input',
   'not_found',
+  'conflict',
+  'last_admin',
+  'admin_required',
+  'csrf_failed',
 ] as const
 
 /** Код ошибки ответа: строка `detail` или `detail.code` (422 со списком значений). */
@@ -274,12 +283,34 @@ export function useAdminUsers(q: string, page: number) {
 /** Изменение в админке: после успеха — весь кеш админки и каталога устарел. */
 export function useAdminMutation<TArgs, TResult = unknown>(
   run: (args: TArgs, options: ReturnType<typeof useOptions>) => Promise<TResult>,
+  {
+    removes,
+    changesContent = true,
+  }: {
+    /** Удаление записи (id в аргументе): её кеш — прочь, а не перезапрос уже удалённой. */
+    removes?: 'cocktails' | 'ingredients'
+    /** Меняет ли контент (загрузка фото — нет: до сохранения формы ничего не меняется). */
+    changesContent?: boolean
+  } = {},
 ) {
   const options = useOptions()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (args: TArgs) => run(args, options),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (_result, args) => {
+      if (removes) queryClient.removeQueries({ queryKey: ['admin', removes, args] })
+      // Контент поменялся: устарели админка и публичный каталог, но не сессия и
+      // не личные данные. Без ожидания — колбэки формы не ждут перезапросов.
+      if (changesContent)
+        void queryClient.invalidateQueries({
+          predicate: ({ queryKey }) => queryKey[0] !== SESSION_KEY[0] && queryKey[0] !== 'me',
+        })
+    },
+    onError: (error) => {
+      // Права сняли, пока страница открыта: пусть сессия обновится, и раздел закроется.
+      if (adminErrorCode(error) === 'admin_required')
+        void queryClient.invalidateQueries({ queryKey: SESSION_KEY })
+    },
   })
 }
 

@@ -243,8 +243,46 @@ describe('админка', () => {
     mockAdminApi({ slugTaken: true })
     renderApp('/ru/admin/cocktails/new')
     await user.type(await screen.findByLabelText('slug'), 'mojito')
+    const english = screen.getByRole('group', { name: /English/ })
+    await user.type(within(english).getByLabelText('Название'), 'Mojito')
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Такой slug уже занят.')
+  })
+
+  it('неразборчивое число и перевод без названия не уходят на сервер', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockAdminApi()
+    renderApp('/ru/admin/cocktails/new')
+    await user.type(await screen.findByLabelText('slug'), 'sunrise')
+    const english = screen.getByRole('group', { name: /English/ })
+    await user.type(within(english).getByLabelText('Название'), 'Sunrise')
+    const russian = screen.getByRole('group', { name: 'Русский' })
+    await user.type(within(russian).getByLabelText('Описание'), 'Описание без названия')
+    await user.type(screen.getByLabelText('Количество'), '2 oz')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Название (Русский)')
+    expect(alert).toHaveTextContent('Количество 1')
+    expect(calls(fetchMock, '/admin/cocktails', 'POST')).toHaveLength(0)
+  })
+
+  it('уход с несохранённой формы спрашивает подтверждение', async () => {
+    const user = userEvent.setup()
+    mockAdminApi()
+    const { router } = renderApp('/ru/admin/cocktails/new')
+    await user.type(await screen.findByLabelText('slug'), 'draft')
+    await user.click(screen.getByRole('link', { name: 'Теги' }))
+    expect(await screen.findByText('Остаться')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/ru/admin/cocktails/new')
+    await user.click(screen.getByRole('button', { name: 'Уйти без сохранения' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ru/admin/tags'))
+  })
+
+  it('не-админу заголовок вкладки — от 404', async () => {
+    mockCatalogApi({ user: USER })
+    renderApp('/ru/admin')
+    await screen.findByRole('heading', { name: 'Страница не найдена' })
+    expect(document.title).not.toContain('Админка')
   })
 
   it('импорт запускается и показывает состояние', async () => {
@@ -262,8 +300,14 @@ describe('админка', () => {
     const user = userEvent.setup()
     const fetchMock = mockAdminApi()
     renderApp('/ru/admin/users')
-    expect(await screen.findByLabelText(`Роль: ${ADMIN.email}`)).toBeDisabled()
-    await user.selectOptions(screen.getByLabelText('Роль: bob@example.com'), 'admin')
+    await user.click(
+      await screen.findByRole('button', { name: 'Сделать администратором: bob@example.com' }),
+    )
+    // Своей строки с кнопкой нет, а смена — только после «Да».
+    expect(screen.queryByRole('button', { name: new RegExp(ADMIN.email) })).not.toBeInTheDocument()
+    expect(screen.getByText('Сделать bob@example.com администратором?')).toBeInTheDocument()
+    expect(calls(fetchMock, '/admin/users/2/role', 'PUT')).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Да' }))
     await waitFor(() => expect(calls(fetchMock, '/admin/users/2/role', 'PUT')).toHaveLength(1))
     const [, init] = calls(fetchMock, '/admin/users/2/role', 'PUT')[0]
     expect(JSON.parse(String(init?.body))).toEqual({ role: 'admin' })

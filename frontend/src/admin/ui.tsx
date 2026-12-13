@@ -55,10 +55,13 @@ export function ConfirmDelete({
   onConfirm,
   pending,
   label,
+  warning,
 }: {
   onConfirm: () => void
   pending?: boolean
   label?: string
+  /** Что ещё пропадёт вместе с записью — показывается перед «Да, удалить». */
+  warning?: string
 }) {
   const { t } = useTranslation()
   const [asking, setAsking] = useState(false)
@@ -73,7 +76,8 @@ export function ConfirmDelete({
       </button>
     )
   return (
-    <span className="inline-flex gap-2">
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {warning && <span className="text-sm text-warning">{warning}</span>}
       <button
         type="button"
         className="btn btn-primary px-3 py-1 text-sm"
@@ -117,4 +121,15 @@ export function Labeled({
 
 export function PageTitle({ children }: { children: ReactNode }) {
   return <h1 className="text-2xl font-semibold tracking-tight">{children}</h1>
+}
+
+/** Поля, которые не прошли проверку до отправки. */
+export function InvalidFields({ fields }: { fields: string[] }) {
+  const { t } = useTranslation()
+  if (fields.length === 0) return null
+  return (
+    <p role="alert" className="text-sm text-warning">
+      {t('admin.errors.invalid_input')}: {fields.join(', ')}
+    </p>
+  )
 }

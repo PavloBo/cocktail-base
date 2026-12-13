@@ -1,5 +1,6 @@
 import { INPUT_CLASS } from '../account/Form'
-import { useId, useState, type FormEvent } from 'react'
+import type { TFunction } from 'i18next'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useGlasses, useMethods } from '../api/catalog'
@@ -16,8 +17,12 @@ import {
   type AdminCocktailInput,
   type AdminLocale,
 } from './api'
+import { LeaveWarning } from '../components/LeaveWarning'
+import { useDebounced } from '../lib/useDebounced'
 import { ImageField } from './ImageField'
-import { AdminError, ConfirmDelete, Labeled, PageTitle } from './ui'
+import { parseNumber } from './numbers'
+import { AdminError, ConfirmDelete, InvalidFields, Labeled, PageTitle } from './ui'
+import { useUnsavedGuard } from './useUnsavedGuard'
 
 interface TranslationDraft {
   name: string
@@ -103,8 +108,26 @@ function toDraft(cocktail: AdminCocktail | null): Draft {
   }
 }
 
-const numberOrNull = (value: string) =>
-  value.trim() === '' ? null : Number(value.replace(',', '.'))
+const numberOrNull = (value: string) => parseNumber(value) ?? null
+
+/** Что не так в форме — до отправки: неразборчивые числа и перевод без названия. */
+function problems(draft: Draft, t: TFunction): string[] {
+  const found: string[] = []
+  for (const locale of ADMIN_LOCALES) {
+    const value = draft.translations[locale]
+    const hasText = value.description.trim() || value.steps.trim()
+    // Без названия перевод не сохраняется: молча терять описание и шаги нельзя.
+    if (!value.name.trim() && (locale === 'en' || hasText))
+      found.push(`${t('admin.name')} (${t(`admin.locales.${locale}`)})`)
+  }
+  if (parseNumber(draft.abv) === undefined) found.push(t('admin.cocktails.abv'))
+  if (parseNumber(draft.popularity) === undefined) found.push(t('admin.cocktails.popularity'))
+  draft.lines.forEach((line, index) => {
+    if (parseNumber(line.amount) === undefined)
+      found.push(`${t('admin.cocktails.amount')} ${index + 1}`)
+  })
+  return found
+}
 
 function toInput(draft: Draft): AdminCocktailInput {
   const translations: AdminCocktailInput['translations'] = {}
@@ -156,7 +179,9 @@ function IngredientInput({
   onChange: (value: string) => void
 }) {
   const { t } = useTranslation()
-  const options = useAdminList('ingredients', { q: value, pageSize: 20 })
+  // Подсказки — после паузы в наборе, а не запросом на каждую букву.
+  const query = useDebounced(value.trim(), 250)
+  const options = useAdminList('ingredients', { q: query, pageSize: 20 })
   return (
     <>
       <input
@@ -188,12 +213,27 @@ function CocktailForm({ cocktail }: { cocktail: AdminCocktail | null }) {
   const tags = useAdminTags()
   const [draft, setDraft] = useState(() => toDraft(cocktail))
   const [saved, setSaved] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [invalid, setInvalid] = useState<string[]>([])
+  const [createdId, setCreatedId] = useState<number | null>(null)
+  const [deleted, setDeleted] = useState(false)
   const save = useAdminMutation(adminApi.saveCocktail)
-  const remove = useAdminMutation(adminApi.deleteCocktail)
+  const remove = useAdminMutation(adminApi.deleteCocktail, { removes: 'cocktails' })
+  const blocker = useUnsavedGuard(dirty)
   const id = useId()
+
+  // Переход к созданной записи — после того, как форма перестала быть «грязной».
+  useEffect(() => {
+    if (createdId != null)
+      void navigate(localePath(language, `/admin/cocktails/${createdId}`), { replace: true })
+  }, [createdId, language, navigate])
+  useEffect(() => {
+    if (deleted) void navigate(localePath(language, '/admin/cocktails'))
+  }, [deleted, language, navigate])
 
   const update = (patch: Partial<Draft>) => {
     setSaved(false)
+    setDirty(true)
     setDraft((current) => ({ ...current, ...patch }))
   }
   const updateTranslation = (locale: AdminLocale, patch: Partial<TranslationDraft>) =>
@@ -208,13 +248,16 @@ function CocktailForm({ cocktail }: { cocktail: AdminCocktail | null }) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    const found = problems(draft, t)
+    setInvalid(found)
+    if (found.length > 0) return
     save.mutate(
       { id: cocktail?.id ?? null, body: toInput(draft) },
       {
         onSuccess: (result) => {
           setSaved(true)
-          if (!cocktail)
-            void navigate(localePath(language, `/admin/cocktails/${result.id}`), { replace: true })
+          setDirty(false)
+          if (!cocktail) setCreatedId(result.id)
         },
       },
     )
@@ -294,6 +337,15 @@ function CocktailForm({ cocktail }: { cocktail: AdminCocktail | null }) {
               />
               {t('admin.reviewed')}
             </label>
+            {locale !== 'en' && (value.name || value.description || value.steps) && (
+              <button
+                type="button"
+                className="link self-start text-sm"
+                onClick={() => updateTranslation(locale, { name: '', description: '', steps: '' })}
+              >
+                {t('admin.removeTranslation')}
+              </button>
+            )}
           </fieldset>
         )
       })}
@@ -500,7 +552,11 @@ function CocktailForm({ cocktail }: { cocktail: AdminCocktail | null }) {
         </ul>
       </fieldset>
 
+      <InvalidFields fields={invalid} />
       <AdminError error={save.error ?? remove.error} />
+      {blocker.state === 'blocked' && (
+        <LeaveWarning onLeave={() => blocker.proceed()} onStay={() => blocker.reset()} />
+      )}
       {saved && (
         <p role="status" className="text-sm text-accent">
           {t('admin.saved')}
@@ -518,9 +574,20 @@ function CocktailForm({ cocktail }: { cocktail: AdminCocktail | null }) {
             <span className="ml-auto">
               <ConfirmDelete
                 pending={remove.isPending}
+                warning={
+                  cocktail.favorite_count + cocktail.rating_count > 0
+                    ? t('admin.cocktails.deleteLoses', {
+                        favorites: cocktail.favorite_count,
+                        ratings: cocktail.rating_count,
+                      })
+                    : undefined
+                }
                 onConfirm={() =>
                   remove.mutate(cocktail.id, {
-                    onSuccess: () => void navigate(localePath(language, '/admin/cocktails')),
+                    onSuccess: () => {
+                      setDirty(false)
+                      setDeleted(true)
+                    },
                   })
                 }
               />

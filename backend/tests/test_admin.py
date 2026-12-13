@@ -5,11 +5,24 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Engine, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.admin import _integrity_code
 from app.cli import make_admin
-from app.models import Cocktail, ImportExclusion, Ingredient, Substitution, User
+from app.models import (
+    Cocktail,
+    Favorite,
+    ImportExclusion,
+    Ingredient,
+    RatingNote,
+    Substitution,
+    Tag,
+    User,
+)
+from app.services import admin as admin_service
+from app.services.admin_jobs import IMPORT_LOCK_KEY
 from tests.conftest import PrivateCatalog
 from tests.factories import make_cocktail, make_ingredient
 from tests.test_auth import API, csrf, make_verified
@@ -474,3 +487,140 @@ def test_users_and_roles(db_client: TestClient, db: Session) -> None:
     assert own.json()["detail"] == "own_role"
     assert call(db_client, "PUT", "/users/999999/role", {"role": "user"}).status_code == 404
     assert call(db_client, "PUT", f"/users/{other.id}/role", {"role": "root"}).status_code == 422
+
+
+# --- Исправления по ревью -------------------------------------------------------
+
+
+def test_guest_gets_no_larger_body_limit(db_client: TestClient, db: Session, juices: Any) -> None:
+    # Тело больше общего лимита (16 КБ), но меньше лимита админки (256 КБ).
+    body = cocktail_body(translations={"en": {"name": "Sunrise", "description": "x" * 1900}})
+    body["padding"] = "x" * 20_000
+    assert call(db_client, "POST", "/cocktails", body).status_code == 413  # гость: общий лимит
+    as_admin(db_client, db)
+    # Вошедшему — лимит админки: тело дошло до проверки схемы.
+    assert call(db_client, "POST", "/cocktails", body).status_code == 422
+    huge = body | {"padding": "x" * (300 * 1024)}
+    assert call(db_client, "POST", "/cocktails", huge).status_code == 413
+
+
+def test_admin_checks_viewer_header(db_client: TestClient, db: Session) -> None:
+    admin = as_admin(db_client, db)
+    assert call(db_client, "GET", "/tags").status_code == 200
+    db_client.headers["X-Viewer"] = str(admin.id + 1)
+    response = call(db_client, "GET", "/tags")
+    assert response.status_code == 401
+    assert response.json()["detail"] == "session_expired"
+
+
+def test_content_is_read_only_while_import_runs(
+    db_client: TestClient, db: Session, juices: Any, migrated_engine: Engine
+) -> None:
+    as_admin(db_client, db)
+    # Импорт идёт в другом процессе (другой воркер API или консоль): блокировка в БД.
+    with migrated_engine.connect() as other:
+        other.execute(text("SELECT pg_advisory_lock(:key)"), {"key": IMPORT_LOCK_KEY})
+        try:
+            assert call(db_client, "GET", "/import").json()["state"] == "running"
+            assert call(db_client, "POST", "/import").json()["detail"] == "import_running"
+            response = call(db_client, "POST", "/cocktails", cocktail_body())
+            assert response.status_code == 409
+            assert response.json()["detail"] == "import_running"
+            assert call(db_client, "GET", "/cocktails").status_code == 200  # читать можно
+        finally:
+            other.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": IMPORT_LOCK_KEY})
+    assert call(db_client, "POST", "/cocktails", cocktail_body()).status_code == 201
+
+
+def test_import_does_not_restore_deleted_tags(db_client: TestClient, db: Session) -> None:
+    as_admin(db_client, db)
+    db_client.app.state.import_session = lambda: db  # type: ignore[attr-defined]
+    db_client.app.state.import_source = FixtureSource  # type: ignore[attr-defined]
+    call(db_client, "POST", "/import")
+    tag = db.scalar(select(Tag).where(Tag.slug == "classic"))
+    assert tag is not None
+    assert call(db_client, "DELETE", f"/tags/{tag.id}").status_code == 204
+    db.expunge_all()
+    call(db_client, "POST", "/import")
+    status = call(db_client, "GET", "/import").json()
+    assert status["state"] == "done", status
+    assert "tag=1" in status["summary"]
+    assert db.scalar(select(Tag).where(Tag.slug == "classic")) is None
+
+
+def test_failed_import_summary_is_short(db_client: TestClient, db: Session) -> None:
+    as_admin(db_client, db)
+
+    class Broken:
+        def drinks(self) -> list[Any]:
+            raise RuntimeError("first line\nSELECT secret FROM somewhere")
+
+    db_client.app.state.import_session = lambda: db  # type: ignore[attr-defined]
+    db_client.app.state.import_source = Broken  # type: ignore[attr-defined]
+    call(db_client, "POST", "/import")
+    assert call(db_client, "GET", "/import").json()["summary"] == "RuntimeError: first line"
+
+
+def test_last_admin_keeps_the_role(db: Session) -> None:
+    only_admin = make_verified(db, "root@example.com")
+    only_admin.role = "admin"
+    # Права вызывающего уже сняли параллельным запросом: он больше не администратор.
+    stale = make_verified(db, "stale@example.com")
+    db.flush()
+    with pytest.raises(admin_service.Conflict) as error:
+        admin_service.set_role(db, stale, only_admin.id, "user")
+    assert error.value.code == "last_admin"
+    second = make_verified(db, "second@example.com")
+    second.role = "admin"
+    db.flush()
+    assert admin_service.set_role(db, stale, only_admin.id, "user").role == "user"
+
+
+def test_integrity_error_codes() -> None:
+    def error(constraint: str | None) -> IntegrityError:
+        diag = type("Diag", (), {"constraint_name": constraint})()
+        return IntegrityError("stmt", {}, type("Orig", (Exception,), {"diag": diag})())
+
+    assert _integrity_code(error("uq_cocktails_slug")) == "slug_taken"
+    assert _integrity_code(error("pk_substitutions")) == "conflict"
+    assert _integrity_code(error(None)) == "conflict"
+
+
+def test_cocktail_shows_what_deletion_removes(
+    db_client: TestClient, db: Session, juices: Any
+) -> None:
+    as_admin(db_client, db)
+    cocktail_id = call(db_client, "POST", "/cocktails", cocktail_body()).json()["id"]
+    fan = make_verified(db, "fan@example.com")
+    db.add_all(
+        [
+            Favorite(user_id=fan.id, cocktail_id=cocktail_id),
+            RatingNote(user_id=fan.id, cocktail_id=cocktail_id, rating=5),
+        ]
+    )
+    db.flush()
+    cocktail = call(db_client, "GET", f"/cocktails/{cocktail_id}").json()
+    assert (cocktail["favorite_count"], cocktail["rating_count"]) == (1, 1)
+
+
+def test_ingredient_counts_public_and_private_separately(
+    db_client: TestClient, db: Session, private_catalog: PrivateCatalog
+) -> None:
+    as_admin(db_client, db)
+    ingredient = call(
+        db_client, "GET", f"/ingredients/{private_catalog.public_ingredient.id}"
+    ).json()
+    assert (ingredient["cocktail_count"], ingredient["private_recipe_count"]) == (1, 1)
+
+
+def test_unit_without_amount_must_be_top(db_client: TestClient, db: Session, juices: Any) -> None:
+    as_admin(db_client, db)
+    lines = [{"ingredient": "orange-juice", "unit": "ml"}]
+    assert (
+        call(db_client, "POST", "/cocktails", cocktail_body(ingredients=lines)).status_code == 422
+    )
+    for line in ({"unit": "top"}, {"unit": "ml", "amount_text": "a splash"}):
+        body = cocktail_body(ingredients=[{"ingredient": "orange-juice", **line}])
+        response = call(db_client, "POST", "/cocktails", body)
+        assert response.status_code == 201, response.text
+        call(db_client, "DELETE", f"/cocktails/{response.json()['id']}")
