@@ -8,10 +8,10 @@ from app.api.deps import (
     DbSession,
     IncludeAlcoholic,
     Locale,
-    OptionalUser,
     PageParams,
     SlugPath,
     SlugValue,
+    ViewerUser,
     clean_search_query,
     slug_list,
 )
@@ -110,7 +110,7 @@ def get_cocktail(
     slug: SlugPath,
     db: DbSession,
     locale: Locale,
-    user: OptionalUser,
+    user: ViewerUser,
     include_alcoholic: IncludeAlcoholic = False,
 ) -> CocktailDetail:
     """Карточка коктейля: рецепт, шаги, замены ингредиентов. Свой рецепт — только владельцу."""

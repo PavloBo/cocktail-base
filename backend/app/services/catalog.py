@@ -395,16 +395,27 @@ def random_cocktail(db: Session, filters: CocktailFilters, *, locale: str) -> Co
 # --- Ингредиенты --------------------------------------------------------------
 
 
+def counted_cocktail(include_alcoholic: bool, viewer_id: int | None) -> ColumnElement[bool]:
+    """Какие коктейли входят в число коктейлей ингредиента.
+
+    У публичного ингредиента — только публичные: число совпадает с каталогом, куда
+    ведёт ссылка «все N коктейлей». У своего — рецепты владельца (других у него нет).
+    """
+    return visible_cocktail(include_alcoholic, viewer_id) & (
+        Cocktail.owner_id.is_(None) | Ingredient.owner_id.is_not(None)
+    )
+
+
 def cocktail_count_by_ingredient(
     include_alcoholic: bool, viewer_id: int | None = None
 ) -> ColumnElement[int]:
-    """Коррелированный подзапрос: число видимых коктейлей с этим ингредиентом."""
+    """Коррелированный подзапрос: число коктейлей с этим ингредиентом (`counted_cocktail`)."""
     return (
         select(func.count(CocktailIngredient.cocktail_id))
         .join(Cocktail, Cocktail.id == CocktailIngredient.cocktail_id)
         .where(
             CocktailIngredient.ingredient_id == Ingredient.id,
-            visible_cocktail(include_alcoholic, viewer_id),
+            counted_cocktail(include_alcoholic, viewer_id),
         )
         .correlate(Ingredient)
         .scalar_subquery()
@@ -518,8 +529,15 @@ def get_ingredient(
             visible_cocktail(include_alcoholic, viewer_id),
         )
     )
-    total = db.scalar(select(func.count()).select_from(with_ingredient.subquery())) or 0
-    # Карточка показывает только самые популярные; полный список — каталог с фильтром.
+    # Как `counted_cocktail`: у публичного ингредиента считаются публичные коктейли.
+    counted = (
+        with_ingredient.where(Cocktail.owner_id.is_(None))
+        if ingredient.owner_id is None
+        else with_ingredient
+    )
+    total = db.scalar(select(func.count()).select_from(counted.subquery())) or 0
+    # Карточка показывает только самые популярные (свои рецепты — тоже); полный
+    # список публичных — каталог с фильтром.
     cocktails = db.scalars(
         with_ingredient.order_by(Cocktail.popularity.desc(), Cocktail.id)
         .limit(INGREDIENT_COCKTAILS_LIMIT)

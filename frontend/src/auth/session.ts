@@ -61,11 +61,17 @@ export function useUser(): Profile | null {
   return useSession().data?.user ?? null
 }
 
-/** Личные данные (бар, избранное, оценки, покупки) из кеша — прочь. */
+/**
+ * Личные данные (бар, избранное, оценки, покупки, свои рецепты) из кеша — прочь,
+ * и ответы «для вошедшего» (ключ кончается его id): на общем устройстве им не место.
+ */
 function dropPersonalData(queryClient: ReturnType<typeof useQueryClient>) {
   // Сначала очередь записей бара: её ответы не должны вернуть кеш прежнего пользователя.
   resetBarSync()
-  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === 'me' })
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === 'me' || typeof queryKey[queryKey.length - 1] === 'number',
+  })
 }
 
 /** Сессия кончилась на сервере (выход на другом устройстве, смена пароля) — выходим и здесь. */

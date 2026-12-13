@@ -212,7 +212,9 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
             </h2>
             <ol className="mt-3 flex list-decimal flex-col gap-2 pl-6 marker:text-muted">
               {cocktail.instructions.map((step, index) => (
-                <li key={index}>{step}</li>
+                <li key={index} className="whitespace-pre-line">
+                  {step}
+                </li>
               ))}
             </ol>
           </section>

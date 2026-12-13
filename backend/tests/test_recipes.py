@@ -143,7 +143,11 @@ def test_update_recipe_keeps_slug(db_client: TestClient, db: Session, basics: di
         instructions=["Взболтать."],
         ingredients=[{"ingredient": "rum", "amount": 40, "unit": "ml"}, LIME],
     )
-    response = put(db_client, f"/me/recipes/{created['id']}", changed)
+    # Без 18+ ром не выбрать: он не виден, как в каталоге.
+    hidden = put(db_client, f"/me/recipes/{created['id']}", changed)
+    assert hidden.status_code == 422
+    assert hidden.json()["detail"] == {"code": "unknown_ingredient", "values": ["rum"]}
+    response = put(db_client, f"/me/recipes/{created['id']}", changed, params=ALC)
     assert response.status_code == 200
     body = response.json()
     assert body["slug"] == created["slug"]
@@ -154,6 +158,10 @@ def test_update_recipe_keeps_slug(db_client: TestClient, db: Session, basics: di
     assert db_client.get(API + "/me/recipes").json() == {"items": [], "hidden_alcoholic": 1}
     assert db_client.get(API + f"/cocktails/{created['slug']}").status_code == 451
     assert db_client.get(API + f"/cocktails/{created['slug']}", params=ALC).status_code == 200
+    # И форма правки — тоже под гейтом.
+    assert db_client.get(API + f"/me/recipes/{created['id']}").status_code == 451
+    assert db_client.get(API + f"/me/recipes/{created['id']}", params=ALC).status_code == 200
+    assert put(db_client, f"/me/recipes/{created['id']}", changed).status_code == 451
 
 
 def test_delete_recipe_removes_personal_data(
@@ -194,22 +202,93 @@ def test_own_ingredient_crud(db_client: TestClient, db: Session, basics: dict) -
     listing = db_client.get(API + "/me/ingredients").json()
     assert [(i["slug"], i["recipe_count"]) for i in listing] == [(created["slug"], 1)]
 
-    update = put(
-        db_client,
-        f"/me/ingredients/{created['id']}",
-        {"locale": "ru", "name": "Ликёр бузины", "is_alcoholic": True, "abv": 20},
-    )
+    liqueur = {"locale": "ru", "name": "Ликёр бузины", "is_alcoholic": True, "abv": 20}
+    path = f"/me/ingredients/{created['id']}"
+    assert put(db_client, path, liqueur).status_code == 451  # алкогольное — только с 18+
+    update = put(db_client, path, liqueur, params=ALC)
     assert update.status_code == 200
     assert update.json()["name"] == "Ликёр бузины" and update.json()["abv"] == 20
     assert update.json()["slug"] == created["slug"]
     # Рецепт с ним стал алкогольным (триггер БД).
-    assert db_client.get(API + f"/me/recipes/{recipe_id}").json()["is_alcoholic"] is True
+    recipe_view = db_client.get(API + f"/me/recipes/{recipe_id}", params=ALC).json()
+    assert recipe_view["is_alcoholic"] is True
+    # Без 18+ свой алкогольный ингредиент скрыт из списка, как и в каталоге.
+    assert db_client.get(API + "/me/ingredients").json() == []
+    assert len(db_client.get(API + "/me/ingredients", params=ALC).json()) == 1
 
     in_use = delete(db_client, f"/me/ingredients/{created['id']}")
     assert in_use.status_code == 409 and in_use.json()["detail"] == "ingredient_in_use"
     assert delete(db_client, f"/me/recipes/{recipe_id}").status_code == 204
     assert delete(db_client, f"/me/ingredients/{created['id']}").status_code == 204
-    assert db_client.get(API + "/me/ingredients").json() == []
+    assert db_client.get(API + "/me/ingredients", params=ALC).json() == []
+
+
+def test_alcoholic_own_ingredient_needs_age_confirmation(
+    db_client: TestClient, db: Session
+) -> None:
+    signed_in(db_client, db)
+    assert own_ingredient(db_client, is_alcoholic=True, abv=20).status_code == 451
+    created = post(
+        db_client,
+        "/me/ingredients",
+        {"locale": "en", "name": "Cordial", "is_alcoholic": True, "abv": 20},
+        params=ALC,
+    )
+    assert created.status_code == 201
+
+
+def test_step_may_span_lines_and_unit_needs_amount(
+    db_client: TestClient, db: Session, basics: dict
+) -> None:
+    signed_in(db_client, db)
+    created = create(db_client, recipe(instructions=["Shake with ice.\nStrain."]))
+    assert created.status_code == 201
+    assert created.json()["instructions"] == ["Shake with ice.\nStrain."]
+    # Без количества — только «долить» или без единицы.
+    soda = {"ingredient": "mint", "unit": "top"}
+    assert create(db_client, recipe("Top", ingredients=[soda])).status_code == 201
+    loose = {"ingredient": "mint", "unit": "ml"}
+    assert create(db_client, recipe("Loose", ingredients=[loose])).status_code == 422
+
+
+def test_viewer_header_detects_expired_session(
+    db_client: TestClient, db: Session, basics: dict
+) -> None:
+    user = signed_in(db_client, db)
+    slug = create(db_client).json()["slug"]
+    mine = {"X-Viewer": str(user.id)}
+    card = db_client.get(API + f"/cocktails/{slug}", headers=mine)
+    assert card.status_code == 200
+    # Ответ зависит от вошедшего — общим кешам его не хранить.
+    assert card.headers["Cache-Control"] == "private, no-store"
+    # Access-cookie истекла (браузер её выбросил): клиент считает себя вошедшим —
+    # сервер не выдаёт «не найдено», а просит обновить сессию.
+    db_client.cookies.delete("access_token", path="/api")
+    for request in (
+        lambda: db_client.get(API + f"/cocktails/{slug}", headers=mine),
+        lambda: db_client.get(API + "/ingredients", headers=mine),
+        lambda: db_client.get(API + "/ingredients/lime", headers=mine),
+        lambda: db_client.post(API + "/match", json={"ingredients": ["lime"]}, headers=mine),
+    ):
+        response = request()
+        assert response.status_code == 401 and response.json()["detail"] == "session_expired"
+    # Без заголовка — обычный гость.
+    guest = db_client.get(API + f"/cocktails/{slug}")
+    assert guest.status_code == 404 and "Cache-Control" not in guest.headers
+
+
+def test_public_ingredient_counts_public_cocktails(
+    db_client: TestClient, db: Session, basics: dict
+) -> None:
+    make_cocktail(db, "daiquiri", ingredients=[basics["lime"]])
+    signed_in(db_client, db)
+    slug = create(db_client).json()["slug"]
+    card = db_client.get(API + "/ingredients/lime").json()
+    # Число — как в каталоге по ссылке «все N»; свой рецепт при этом в карточке есть.
+    assert card["cocktail_count"] == 1
+    assert {c["slug"] for c in card["cocktails"]} == {"daiquiri", slug}
+    listed = db_client.get(API + "/ingredients", params={"slug": "lime"}).json()["items"]
+    assert listed[0]["cocktail_count"] == 1
 
 
 def test_own_ingredient_validation(db_client: TestClient, db: Session) -> None:

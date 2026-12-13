@@ -20,7 +20,6 @@ from app.models import (
     IngredientTranslation,
     User,
 )
-from app.models.visibility import visible_to
 from app.schemas.catalog import Named
 from app.schemas.recipes import (
     MAX_OWN_INGREDIENTS,
@@ -33,12 +32,14 @@ from app.schemas.recipes import (
     RecipeOut,
 )
 from app.services.catalog import (
+    AgeGateRequired,
     NotFound,
     cocktail_list_options,
     cocktail_summary,
     ingredient_ref,
     named,
     to_float,
+    visible_ingredient,
 )
 from app.services.personal import LimitReached, lock_user
 from app.services.slugs import private_slug
@@ -117,16 +118,31 @@ def list_recipes(
     return items, len(cocktails) - len(visible)
 
 
-def get_recipe(db: Session, user: User, recipe_id: int, *, locale: str) -> RecipeOut:
-    return recipe_out(_own_recipe(db, user, recipe_id), locale)
+def _gated_recipe(db: Session, user: User, recipe_id: int, include_alcoholic: bool) -> Cocktail:
+    """Свой рецепт; гейт 18+ действует и на свои записи, как в карточке."""
+    cocktail = _own_recipe(db, user, recipe_id)
+    if cocktail.is_alcoholic and not include_alcoholic:
+        raise AgeGateRequired
+    return cocktail
 
 
-def _apply_recipe(db: Session, user: User, cocktail: Cocktail, body: RecipeIn) -> None:
+def get_recipe(
+    db: Session, user: User, recipe_id: int, *, locale: str, include_alcoholic: bool
+) -> RecipeOut:
+    return recipe_out(_gated_recipe(db, user, recipe_id, include_alcoholic), locale)
+
+
+def _apply_recipe(
+    db: Session, user: User, cocktail: Cocktail, body: RecipeIn, include_alcoholic: bool
+) -> None:
     slugs = [line.ingredient for line in body.ingredients]
+    # Без 18+ алкогольные ингредиенты (и свои тоже) не видны — значит, и не выбрать.
     ingredients = {
         ingredient.slug: ingredient
         for ingredient in db.scalars(
-            select(Ingredient).where(Ingredient.slug.in_(slugs), visible_to(Ingredient, user.id))
+            select(Ingredient).where(
+                Ingredient.slug.in_(slugs), visible_ingredient(include_alcoholic, user.id)
+            )
         )
     }
     unknown = [slug for slug in slugs if slug not in ingredients]
@@ -166,32 +182,43 @@ def _apply_recipe(db: Session, user: User, cocktail: Cocktail, body: RecipeIn) -
     cocktail.ingredients = lines
 
 
-def create_recipe(db: Session, user: User, body: RecipeIn, *, locale: str) -> RecipeOut:
+def create_recipe(
+    db: Session, user: User, body: RecipeIn, *, locale: str, include_alcoholic: bool
+) -> RecipeOut:
     lock_user(db, user)
     count = db.scalar(select(func.count()).where(Cocktail.owner_id == user.id)) or 0
     if count >= MAX_RECIPES:
         raise LimitReached("recipes_full")
     cocktail = Cocktail(owner_id=user.id, slug=private_slug(db, Cocktail, body.name, user.id))
     db.add(cocktail)
-    _apply_recipe(db, user, cocktail, body)
+    _apply_recipe(db, user, cocktail, body, include_alcoholic)
     db.flush()  # триггер БД считает is_alcoholic
     return recipe_out(_own_recipe(db, user, cocktail.id), locale)
 
 
 def update_recipe(
-    db: Session, user: User, recipe_id: int, body: RecipeIn, *, locale: str
+    db: Session,
+    user: User,
+    recipe_id: int,
+    body: RecipeIn,
+    *,
+    locale: str,
+    include_alcoholic: bool,
 ) -> RecipeOut:
     # Slug не меняется вместе с названием: ссылки на карточку остаются рабочими.
     # Под блокировкой: удаление своего ингредиента ждёт, пока рецепт с ним сохранится.
     lock_user(db, user)
-    cocktail = _own_recipe(db, user, recipe_id)
-    _apply_recipe(db, user, cocktail, body)
+    cocktail = _gated_recipe(db, user, recipe_id, include_alcoholic)
+    _apply_recipe(db, user, cocktail, body, include_alcoholic)
     db.flush()
     db.expire(cocktail)
     return recipe_out(_own_recipe(db, user, recipe_id), locale)
 
 
 def delete_recipe(db: Session, user: User, recipe_id: int) -> None:
+    # Под блокировкой, как и сохранение: одновременные «сохранить» и «удалить»
+    # идут по очереди, второй получает 404, а не ошибку БД.
+    lock_user(db, user)
     # Избранное, оценка и строки рецепта уходят каскадом в БД.
     db.delete(_own_recipe(db, user, recipe_id))
 
@@ -241,11 +268,16 @@ def ingredient_out(ingredient: Ingredient, recipe_count: int, locale: str) -> Ow
     )
 
 
-def list_own_ingredients(db: Session, user: User, *, locale: str) -> list[OwnIngredientOut]:
+def list_own_ingredients(
+    db: Session, user: User, *, locale: str, include_alcoholic: bool
+) -> list[OwnIngredientOut]:
+    stmt = select(Ingredient, _recipe_count().label("recipe_count")).where(
+        Ingredient.owner_id == user.id
+    )
+    if not include_alcoholic:
+        stmt = stmt.where(~Ingredient.is_alcoholic)
     rows = db.execute(
-        select(Ingredient, _recipe_count().label("recipe_count"))
-        .where(Ingredient.owner_id == user.id)
-        .options(
+        stmt.options(
             selectinload(Ingredient.translations),
             selectinload(Ingredient.category).selectinload(IngredientCategory.translations),
         )
@@ -285,8 +317,10 @@ def _apply_ingredient(db: Session, ingredient: Ingredient, body: OwnIngredientIn
 
 
 def create_ingredient(
-    db: Session, user: User, body: OwnIngredientIn, *, locale: str
+    db: Session, user: User, body: OwnIngredientIn, *, locale: str, include_alcoholic: bool
 ) -> OwnIngredientOut:
+    if body.is_alcoholic and not include_alcoholic:
+        raise AgeGateRequired
     lock_user(db, user)
     count = db.scalar(select(func.count()).where(Ingredient.owner_id == user.id)) or 0
     if count >= MAX_OWN_INGREDIENTS:
@@ -299,9 +333,19 @@ def create_ingredient(
 
 
 def update_ingredient(
-    db: Session, user: User, ingredient_id: int, body: OwnIngredientIn, *, locale: str
+    db: Session,
+    user: User,
+    ingredient_id: int,
+    body: OwnIngredientIn,
+    *,
+    locale: str,
+    include_alcoholic: bool,
 ) -> OwnIngredientOut:
+    # Под блокировкой: правка не столкнётся с удалением или другой правкой.
+    lock_user(db, user)
     ingredient = _own_ingredient(db, user, ingredient_id)
+    if (ingredient.is_alcoholic or body.is_alcoholic) and not include_alcoholic:
+        raise AgeGateRequired
     _apply_ingredient(db, ingredient, body)
     db.flush()  # триггер БД пересчитает is_alcoholic рецептов с ним
     db.expire_all()

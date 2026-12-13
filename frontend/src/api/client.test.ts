@@ -33,6 +33,35 @@ describe('API-клиент', () => {
     })
   })
 
+  it('ответ для вошедшего: 401 — обновить сессию и повторить с тем же X-Viewer', async () => {
+    document.cookie = 'csrf_token=csrf; path=/'
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'session_expired' }), { status: 401 }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ slug: 'fizz--u7' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const card = await apiGet('/cocktails/fizz--u7', { language: 'ru', viewer: 7 })
+    expect(card).toEqual({ slug: 'fizz--u7' })
+    const sent = fetchMock.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      headers: (init as RequestInit).headers as Record<string, string>,
+    }))
+    expect(sent[0].url).toBe('/api/v1/cocktails/fizz--u7?lang=ru')
+    expect(sent[0].headers['X-Viewer']).toBe('7')
+    expect(sent[1].url).toBe('/api/v1/auth/refresh')
+    expect(sent[2].headers['X-Viewer']).toBe('7')
+  })
+
+  it('гостю 401 на каталоге не обновляет сессию', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(apiGet('/cocktails/x', { language: 'ru' })).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('4xx не повторяются, 5xx и сеть — до двух раз', () => {
     expect(shouldRetry(0, new ApiError(404, null))).toBe(false)
     expect(shouldRetry(0, new ApiError(451, null, true))).toBe(false)

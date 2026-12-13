@@ -47,7 +47,13 @@ function useCatalogQuery<T>(
     queryKey: perViewer
       ? [name, path, language, allParams, viewer.id]
       : [name, path, language, allParams],
-    queryFn: ({ signal }) => apiGet<T>(path, { params: allParams, language, signal }),
+    queryFn: ({ signal }) =>
+      apiGet<T>(path, {
+        params: allParams,
+        language,
+        signal,
+        viewer: perViewer ? viewer.id : null,
+      }),
     enabled: enabled && (!perViewer || viewer.ready),
     placeholderData: keepPrevious ? keepPreviousData : undefined,
   })
@@ -168,7 +174,8 @@ export function useMatch(
   return useQuery({
     // Вошедшему подбираются и его рецепты.
     queryKey: ['match', language, params, body, viewer.id],
-    queryFn: ({ signal }) => apiPost<MatchPage>('/match', body, { params, language, signal }),
+    queryFn: ({ signal }) =>
+      apiPost<MatchPage>('/match', body, { params, language, signal, viewer: viewer.id }),
     enabled: ingredients.length > 0 && viewer.ready,
     placeholderData: keepPreviousData,
   })

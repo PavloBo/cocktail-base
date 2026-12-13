@@ -8,10 +8,10 @@ from app.api.deps import (
     DbSession,
     IncludeAlcoholic,
     Locale,
-    OptionalUser,
     PageParams,
     SlugPath,
     SlugValue,
+    ViewerUser,
     clean_search_query,
     slug_list,
 )
@@ -27,7 +27,7 @@ router = APIRouter(tags=["ingredients"])
 def list_ingredients(
     db: DbSession,
     locale: Locale,
-    user: OptionalUser,
+    user: ViewerUser,
     pagination: PageParams,
     include_alcoholic: IncludeAlcoholic = False,
     alcoholic: Annotated[bool | None, Query()] = None,
@@ -70,7 +70,7 @@ def get_ingredient(
     slug: SlugPath,
     db: DbSession,
     locale: Locale,
-    user: OptionalUser,
+    user: ViewerUser,
     include_alcoholic: IncludeAlcoholic = False,
 ) -> IngredientDetail:
     """Карточка ингредиента: описание, замены, коктейли с ним. Свой — только владельцу."""

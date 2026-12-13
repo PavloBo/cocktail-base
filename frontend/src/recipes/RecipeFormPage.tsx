@@ -1,11 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useId, useRef, useState } from 'react'
-import { Controller, useFieldArray, useForm, type FieldError } from 'react-hook-form'
+import { Controller, useFieldArray, useForm, type FieldError, type Path } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 import { z } from 'zod'
 import { useGlasses, useIngredients, useMethods, MIN_QUERY_LENGTH } from '../api/catalog'
 import { INPUT_CLASS } from '../account/Form'
+import { AgeGated } from '../age-gate/AgeGated'
+import { useAgeGate } from '../age-gate/context'
+import { ApiError } from '../api/client'
+import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { useSession } from '../auth/session'
 import { Loading, LoadError } from '../components/QueryState'
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from '../i18n/languages'
@@ -17,6 +21,7 @@ import {
   MAX_RECIPE_STEPS,
   RECIPE_UNITS,
   recipeErrorCode,
+  recipeErrorValues,
   useRecipe,
   useRecipeActions,
   type Recipe,
@@ -40,6 +45,10 @@ function parseAmount(value: string): number | null {
   return trimmed === '' ? null : Number(trimmed)
 }
 
+/** Количество — как в API: десятичное число, не больше двух знаков после запятой. */
+const AMOUNT_FORMAT = /^\d+(?:[.,]\d+)?$/
+const AMOUNT_PRECISION = /^\d+(?:[.,]\d{1,2})?$/
+
 const schema = z.object({
   name: z.string().trim().min(1, 'required').max(150, 'tooLong'),
   locale: z.enum(LANGUAGES),
@@ -55,13 +64,25 @@ const schema = z.object({
           ingredient: chosenIngredient
             .nullable()
             .refine((value) => value !== null, { error: 'ingredientRequired' }),
-          amount: z.string().refine(
-            (value) => {
-              const amount = parseAmount(value)
-              return amount === null || (Number.isFinite(amount) && amount > 0 && amount <= 10000)
-            },
-            { error: 'amountInvalid' },
-          ),
+          amount: z
+            .string()
+            .refine(
+              (value) => {
+                const amount = parseAmount(value)
+                if (amount === null) return true
+                return AMOUNT_FORMAT.test(value.trim()) && amount > 0 && amount <= 10000
+              },
+              { error: 'amountInvalid' },
+            )
+            .refine(
+              (value) =>
+                value.trim() === '' ||
+                !AMOUNT_FORMAT.test(value.trim()) ||
+                AMOUNT_PRECISION.test(value.trim()),
+              {
+                error: 'amountPrecision',
+              },
+            ),
           unit: z.string(),
           is_optional: z.boolean(),
         })
@@ -191,6 +212,10 @@ function RecipeFormRoute({ id }: { id: number | null }) {
         </div>
       )
     }
+    // Алкогольный рецепт без 18+ закрыт, как и его карточка.
+    if (recipe.error instanceof ApiError && recipe.error.ageGate) {
+      return <AgeGated isAlcoholic>{null}</AgeGated>
+    }
     if (recipe.isError) return <LoadError onRetry={() => void recipe.refetch()} />
     if (recipe.isPending) return <Loading />
   }
@@ -236,31 +261,60 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
   }
   const [serverError, setServerError] = useState<string | null>(null)
   const errorBox = useRef<HTMLDivElement>(null)
+  // Сохранённый рецепт: переход к карточке — после отрисовки, чтобы блокировка
+  // ухода уже знала, что всё сохранено.
+  const [savedSlug, setSavedSlug] = useState<string | null>(null)
   const {
     register,
     control,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    getValues,
+    setError,
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues, unknown, FormOutput>({
     resolver: zodResolver(schema),
     defaultValues: toForm(recipe, language),
   })
   const steps = useFieldArray({ control, name: 'steps' })
   const lines = useFieldArray({ control, name: 'lines' })
+  const linesError = errors.lines?.root ?? (errors.lines as FieldError | undefined)
+
+  // Длинный рецепт не должен теряться от случайного клика по навигации.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      isDirty && savedSlug === null && currentLocation.pathname !== nextLocation.pathname,
+  )
 
   useEffect(() => {
     if (serverError) errorBox.current?.focus()
   }, [serverError])
+  useEffect(() => {
+    if (savedSlug) void navigate(localePath(language, `/cocktails/${savedSlug}`))
+  }, [savedSlug, navigate, language])
 
   const submit = handleSubmit(async (values) => {
     setServerError(null)
     try {
-      const saved = recipe
+      const result = recipe
         ? await actions.updateRecipe(recipe.id, toInput(values))
         : await actions.createRecipe(toInput(values))
-      void navigate(localePath(language, `/cocktails/${saved.slug}`))
+      setSavedSlug(result.slug)
     } catch (error) {
-      setServerError(recipeErrorCode(error))
+      const code = recipeErrorCode(error)
+      // Ингредиент пропал (удалён в другой вкладке) — подсветим его строку.
+      const unknown = code === 'unknown_ingredient' ? recipeErrorValues(error) : []
+      const index = getValues('lines').findIndex(
+        (line) => line.ingredient && unknown.includes(line.ingredient.slug),
+      )
+      if (index >= 0) {
+        setError(
+          `lines.${index}.ingredient` as Path<FormValues>,
+          { message: 'ingredientGone' },
+          { shouldFocus: true },
+        )
+      } else {
+        setServerError(code)
+      }
     }
   })
 
@@ -333,13 +387,20 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
           rows={3}
           maxLength={2000}
           className={INPUT_CLASS}
+          aria-invalid={errors.description ? true : undefined}
+          aria-describedby={errors.description ? `${ids.description}-error` : undefined}
           {...register('description')}
         />
         <ErrorText id={`${ids.description}-error`} error={errors.description} />
       </div>
 
-      <fieldset className="flex flex-col gap-4" aria-describedby={`${ids.ingredients}-error`}>
+      <fieldset
+        className="flex flex-col gap-4"
+        aria-describedby={linesError ? `${ids.ingredients}-error` : undefined}
+      >
         <legend className="mb-2 text-xl font-semibold">{t('recipes.ingredients')}</legend>
+        {/* Без 18+ алкогольные в поиске не найдутся — не создавайте их дубли. */}
+        <AlcoholHiddenNotice />
         <ol className="flex flex-col gap-4">
           {lines.fields.map((field, index) => {
             const number = index + 1
@@ -354,6 +415,7 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
                   name={`lines.${index}.ingredient`}
                   render={({ field: ingredient, fieldState }) => (
                     <IngredientSelect
+                      fieldRef={ingredient.ref}
                       number={number}
                       value={ingredient.value}
                       onChange={ingredient.onChange}
@@ -372,6 +434,7 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
                       inputMode="decimal"
                       aria-label={t('recipes.amountLabel', { number })}
                       aria-invalid={lineErrors?.amount ? true : undefined}
+                      aria-describedby={lineErrors?.amount ? `${field.id}-amount-error` : undefined}
                       className={INPUT_CLASS}
                       {...register(`lines.${index}.amount`)}
                     />
@@ -384,6 +447,7 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
                       id={`${field.id}-unit`}
                       aria-label={t('recipes.unitLabel', { number })}
                       aria-invalid={lineErrors?.unit ? true : undefined}
+                      aria-describedby={lineErrors?.unit ? `${field.id}-unit-error` : undefined}
                       className={INPUT_CLASS}
                       {...register(`lines.${index}.unit`)}
                     >
@@ -416,10 +480,7 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
             )
           })}
         </ol>
-        <ErrorText
-          id={`${ids.ingredients}-error`}
-          error={errors.lines?.root ?? (errors.lines as FieldError | undefined)}
-        />
+        <ErrorText id={`${ids.ingredients}-error`} error={linesError} />
         {lines.fields.length < MAX_RECIPE_LINES && (
           <button
             type="button"
@@ -436,13 +497,18 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
         <ol className="flex flex-col gap-3">
           {steps.fields.map((field, index) => (
             <li key={field.id} className="flex items-start gap-2">
-              <textarea
-                rows={2}
-                maxLength={500}
-                aria-label={t('recipes.step', { number: index + 1 })}
-                className={INPUT_CLASS}
-                {...register(`steps.${index}.text`)}
-              />
+              <div className="flex w-full flex-col gap-1">
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  aria-label={t('recipes.step', { number: index + 1 })}
+                  aria-invalid={errors.steps?.[index]?.text ? true : undefined}
+                  aria-describedby={errors.steps?.[index]?.text ? `${field.id}-error` : undefined}
+                  className={INPUT_CLASS}
+                  {...register(`steps.${index}.text`)}
+                />
+                <ErrorText id={`${field.id}-error`} error={errors.steps?.[index]?.text} />
+              </div>
               {steps.fields.length > 1 && (
                 <button
                   type="button"
@@ -500,6 +566,9 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
           })}
         </div>
       )}
+      {blocker.state === 'blocked' && (
+        <LeaveWarning onLeave={() => blocker.proceed()} onStay={() => blocker.reset()} />
+      )}
       <button type="submit" disabled={isSubmitting} className="btn btn-primary self-start">
         {recipe ? t('recipes.save') : t('recipes.create')}
       </button>
@@ -512,12 +581,15 @@ function RecipeForm({ recipe }: { recipe: Recipe | null }) {
  * создать свой. Выбранный показывается названием с кнопкой «Сменить».
  */
 function IngredientSelect({
+  fieldRef,
   number,
   value,
   onChange,
   error,
   locale,
 }: {
+  /** Ссылка для RHF: при ошибке отправки фокус уходит на эту строку. */
+  fieldRef: (element: HTMLElement | null) => void
   number: number
   value: Chosen | null
   onChange: (value: Chosen | null) => void
@@ -564,7 +636,10 @@ function IngredientSelect({
           </span>
         )}
         <button
-          ref={changeButton}
+          ref={(element) => {
+            changeButton.current = element
+            fieldRef(element)
+          }}
           type="button"
           onClick={() => {
             focusNext.current = 'input'
@@ -587,7 +662,10 @@ function IngredientSelect({
         {t('recipes.ingredient', { number })}
       </label>
       <input
-        ref={input}
+        ref={(element) => {
+          input.current = element
+          fieldRef(element)
+        }}
         id={ids.input}
         type="search"
         value={query}
@@ -667,6 +745,7 @@ function NewIngredientForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
+  const { includeAlcoholic } = useAgeGate()
   useEffect(() => nameInput.current?.focus(), [])
 
   const create = async () => {
@@ -719,30 +798,33 @@ function NewIngredientForm({
           className={INPUT_CLASS}
         />
       </div>
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="flex items-center gap-2 pb-2 text-sm">
-          <input
-            type="checkbox"
-            checked={alcoholic}
-            onChange={(event) => setAlcoholic(event.target.checked)}
-          />
-          {t('recipes.alcoholic')}
-        </label>
-        {alcoholic && (
-          <div className="flex w-28 flex-col gap-1">
-            <label htmlFor={ids.abv} className="text-sm">
-              {t('recipes.abv')}
-            </label>
+      {/* Алкогольное — только после 18+ (сервер без него не примет). */}
+      {includeAlcoholic && (
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex items-center gap-2 pb-2 text-sm">
             <input
-              id={ids.abv}
-              inputMode="decimal"
-              value={abv}
-              onChange={(event) => setAbv(event.target.value)}
-              className={INPUT_CLASS}
+              type="checkbox"
+              checked={alcoholic}
+              onChange={(event) => setAlcoholic(event.target.checked)}
             />
-          </div>
-        )}
-      </div>
+            {t('recipes.alcoholic')}
+          </label>
+          {alcoholic && (
+            <div className="flex w-28 flex-col gap-1">
+              <label htmlFor={ids.abv} className="text-sm">
+                {t('recipes.abv')}
+              </label>
+              <input
+                id={ids.abv}
+                inputMode="decimal"
+                value={abv}
+                onChange={(event) => setAbv(event.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-sm text-warning">
           {t(`recipes.errors.${error}` as 'recipes.errors.failed', {
@@ -763,6 +845,27 @@ function NewIngredientForm({
           {t('recipes.cancel')}
         </button>
       </div>
+    </div>
+  )
+}
+
+/** Уход со страницы с несохранёнными изменениями: уйти или остаться. */
+function LeaveWarning({ onLeave, onStay }: { onLeave: () => void; onStay: () => void }) {
+  const { t } = useTranslation()
+  const stay = useRef<HTMLButtonElement>(null)
+  useEffect(() => stay.current?.focus(), [])
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/50 px-3 py-2 text-sm"
+    >
+      <span>{t('recipes.unsaved')}</span>
+      <button ref={stay} type="button" onClick={onStay} className="btn btn-secondary px-3 py-1">
+        {t('recipes.stay')}
+      </button>
+      <button type="button" onClick={onLeave} className="link text-warning">
+        {t('recipes.leave')}
+      </button>
     </div>
   )
 }

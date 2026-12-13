@@ -128,4 +128,27 @@ def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -
 
 
 OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+
+
+def get_viewer(
+    response: Response,
+    user: OptionalUser,
+    x_viewer: Annotated[str | None, Header(include_in_schema=False)] = None,
+) -> User | None:
+    """Кто смотрит ответ, где вошедшему видны и его приватные записи.
+
+    Клиент присылает `X-Viewer: <id>`, если считает себя вошедшим. Access-cookie
+    живёт 15 минут и исчезает молча: без заголовка сервер принял бы такого
+    пользователя за гостя и ответил бы «не найдено» на его же рецепт. При
+    расхождении — 401, клиент обновляет сессию и повторяет запрос.
+    """
+    if x_viewer is not None and (user is None or x_viewer != str(user.id)):
+        raise HTTPException(status_code=401, detail="session_expired")
+    if user is not None:
+        # Ответ зависит от того, кто вошёл: общим кешам его хранить нельзя.
+        response.headers["Cache-Control"] = "private, no-store"
+    return user
+
+
+ViewerUser = Annotated[User | None, Depends(get_viewer)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

@@ -29,10 +29,11 @@ Name = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=150),
     AfterValidator(no_control_chars),
 ]
+# Шаг пишется в многострочном поле: перевод строки внутри шага допустим.
 Step = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=STEP_MAX_LENGTH),
-    AfterValidator(no_control_chars),
+    AfterValidator(lambda value: no_control_chars(value, allow="\n\r")),
 ]
 Description = Annotated[
     str,
@@ -68,6 +69,9 @@ class RecipeIn(StrictModel):
         for line in self.ingredients:
             if line.amount is not None and line.unit is None:
                 raise ValueError("amount needs a unit")
+            # Без количества единица ни к чему («по вкусу»), кроме «долить».
+            if line.amount is None and line.unit not in (None, "top"):
+                raise ValueError("a unit without an amount must be 'top' or none")
         return self
 
 

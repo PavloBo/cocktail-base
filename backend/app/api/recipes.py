@@ -1,5 +1,8 @@
 """Свои рецепты и свои ингредиенты (SPEC §4.8, §6 «Свои рецепты»).
 
+Гейт 18+ действует и на свои записи (как в карточке): без подтверждения
+алкогольный рецепт отвечает 451, алкогольные ингредиенты не выбрать и не создать.
+
 Карточка своего рецепта — обычная `GET /cocktails/{slug}` (видна только владельцу,
 `recipe_id` в ответе); здесь — список для «Моих рецептов», форма правки,
 создание, изменение и удаление. Чужие записи — 404.
@@ -66,9 +69,17 @@ def list_recipes(
     summary="Создать рецепт",
     responses={409: {"description": "Рецептов уже 100 (`recipes_full`)"}} | INVALID,
 )
-def create_recipe(body: RecipeIn, user: CurrentUser, db: DbSession, locale: Locale) -> RecipeOut:
+def create_recipe(
+    body: RecipeIn,
+    user: CurrentUser,
+    db: DbSession,
+    locale: Locale,
+    include_alcoholic: IncludeAlcoholic = False,
+) -> RecipeOut:
     with _errors():
-        recipe = recipes.create_recipe(db, user, body, locale=locale)
+        recipe = recipes.create_recipe(
+            db, user, body, locale=locale, include_alcoholic=include_alcoholic
+        )
     db.commit()
     return recipe
 
@@ -79,9 +90,17 @@ def create_recipe(body: RecipeIn, user: CurrentUser, db: DbSession, locale: Loca
     summary="Рецепт для формы правки",
     responses=NOT_FOUND,
 )
-def get_recipe(recipe_id: RecordId, user: CurrentUser, db: DbSession, locale: Locale) -> RecipeOut:
+def get_recipe(
+    recipe_id: RecordId,
+    user: CurrentUser,
+    db: DbSession,
+    locale: Locale,
+    include_alcoholic: IncludeAlcoholic = False,
+) -> RecipeOut:
     with _errors():
-        return recipes.get_recipe(db, user, recipe_id, locale=locale)
+        return recipes.get_recipe(
+            db, user, recipe_id, locale=locale, include_alcoholic=include_alcoholic
+        )
 
 
 @router.put(
@@ -91,10 +110,17 @@ def get_recipe(recipe_id: RecordId, user: CurrentUser, db: DbSession, locale: Lo
     responses=NOT_FOUND | INVALID,
 )
 def update_recipe(
-    recipe_id: RecordId, body: RecipeIn, user: CurrentUser, db: DbSession, locale: Locale
+    recipe_id: RecordId,
+    body: RecipeIn,
+    user: CurrentUser,
+    db: DbSession,
+    locale: Locale,
+    include_alcoholic: IncludeAlcoholic = False,
 ) -> RecipeOut:
     with _errors():
-        recipe = recipes.update_recipe(db, user, recipe_id, body, locale=locale)
+        recipe = recipes.update_recipe(
+            db, user, recipe_id, body, locale=locale, include_alcoholic=include_alcoholic
+        )
     db.commit()
     return recipe
 
@@ -116,9 +142,11 @@ def delete_recipe(recipe_id: RecordId, user: CurrentUser, db: DbSession) -> Resp
     "/ingredients", response_model=list[OwnIngredientOut], summary="Свои ингредиенты по алфавиту"
 )
 def list_own_ingredients(
-    user: CurrentUser, db: DbSession, locale: Locale
+    user: CurrentUser, db: DbSession, locale: Locale, include_alcoholic: IncludeAlcoholic = False
 ) -> list[OwnIngredientOut]:
-    return recipes.list_own_ingredients(db, user, locale=locale)
+    return recipes.list_own_ingredients(
+        db, user, locale=locale, include_alcoholic=include_alcoholic
+    )
 
 
 @router.post(
@@ -129,10 +157,16 @@ def list_own_ingredients(
     responses={409: {"description": "Своих ингредиентов уже 100 (`ingredients_full`)"}} | INVALID,
 )
 def create_ingredient(
-    body: OwnIngredientIn, user: CurrentUser, db: DbSession, locale: Locale
+    body: OwnIngredientIn,
+    user: CurrentUser,
+    db: DbSession,
+    locale: Locale,
+    include_alcoholic: IncludeAlcoholic = False,
 ) -> OwnIngredientOut:
     with _errors():
-        ingredient = recipes.create_ingredient(db, user, body, locale=locale)
+        ingredient = recipes.create_ingredient(
+            db, user, body, locale=locale, include_alcoholic=include_alcoholic
+        )
     db.commit()
     return ingredient
 
@@ -144,10 +178,17 @@ def create_ingredient(
     responses=NOT_FOUND | INVALID,
 )
 def update_ingredient(
-    ingredient_id: RecordId, body: OwnIngredientIn, user: CurrentUser, db: DbSession, locale: Locale
+    ingredient_id: RecordId,
+    body: OwnIngredientIn,
+    user: CurrentUser,
+    db: DbSession,
+    locale: Locale,
+    include_alcoholic: IncludeAlcoholic = False,
 ) -> OwnIngredientOut:
     with _errors():
-        ingredient = recipes.update_ingredient(db, user, ingredient_id, body, locale=locale)
+        ingredient = recipes.update_ingredient(
+            db, user, ingredient_id, body, locale=locale, include_alcoholic=include_alcoholic
+        )
     db.commit()
     return ingredient
 

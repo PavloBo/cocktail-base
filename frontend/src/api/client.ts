@@ -37,6 +37,8 @@ interface GetOptions {
   params?: QueryParams
   language: Language
   signal?: AbortSignal
+  /** Кем клиент себя считает (id вошедшего) — для ответов со своими записями. */
+  viewer?: number | null
 }
 
 // --- CSRF и сессия ---------------------------------------------------------------
@@ -108,7 +110,7 @@ export function onSessionLost(listener: SessionLostListener): () => void {
 
 async function request<T>(
   path: string,
-  { params, language, signal }: GetOptions,
+  { params, language, signal, viewer }: GetOptions,
   init: RequestInit = {},
   retried = false,
 ): Promise<T> {
@@ -117,6 +119,7 @@ async function request<T>(
     Accept: 'application/json',
     ...(init.headers as Record<string, string> | undefined),
   }
+  if (viewer != null) headers['X-Viewer'] = String(viewer)
   // Подбор только читает (POST — из-за размера тела): сервер не требует CSRF.
   if (UNSAFE.has(method) && path !== '/match') headers['X-CSRF-Token'] = await csrfToken()
   const response = await fetch(buildUrl(path, { ...params, lang: language }), {
@@ -124,10 +127,11 @@ async function request<T>(
     headers,
     signal,
   })
-  // Access-токен живёт 15 минут: на личных данных при 401 пробуем обновить сессию.
-  if (response.status === 401 && path.startsWith('/me')) {
+  // Access-токен живёт 15 минут: на личных данных (и на ответах для вошедшего,
+  // `X-Viewer`) при 401 пробуем обновить сессию.
+  if (response.status === 401 && (path.startsWith('/me') || viewer != null)) {
     if (!retried && (await refreshSession())) {
-      return request<T>(path, { params, language, signal }, init, true)
+      return request<T>(path, { params, language, signal, viewer }, init, true)
     }
     for (const listener of sessionLostListeners) listener()
   }

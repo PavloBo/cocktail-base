@@ -1,6 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { INPUT_CLASS } from '../account/Form'
+import { useAgeGate } from '../age-gate/context'
 import { useSession } from '../auth/session'
 import { AlcoholHiddenNotice } from '../components/AlcoholHiddenNotice'
 import { Loading, LoadError } from '../components/QueryState'
@@ -63,13 +65,22 @@ export function MyRecipesPage() {
   )
 }
 
-function RecipeRow({ recipe }: { recipe: RecipeItem }) {
+/**
+ * «Удалить» с подтверждением на месте: «Да, удалить» получает фокус, «Отмена»
+ * возвращает его на «Удалить».
+ */
+function ConfirmDelete({
+  name,
+  onConfirm,
+  children,
+}: {
+  name: string
+  onConfirm: () => Promise<boolean>
+  children?: ReactNode
+}) {
   const { t } = useTranslation()
-  const language = useLanguage()
-  const actions = useRecipeActions()
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const yes = useRef<HTMLButtonElement>(null)
   const deleteButton = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef(false)
@@ -78,15 +89,84 @@ function RecipeRow({ recipe }: { recipe: RecipeItem }) {
     else if (returnFocus.current) deleteButton.current?.focus()
   }, [confirming])
 
-  const remove = async () => {
+  const confirm = async () => {
     setBusy(true)
+    const done = await onConfirm()
+    if (!done) {
+      setBusy(false)
+      returnFocus.current = true
+      setConfirming(false)
+    }
+  }
+
+  if (confirming) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 text-sm" role="group">
+        <span>{t('recipes.deleteConfirm', { name })}</span>
+        <button
+          ref={yes}
+          type="button"
+          disabled={busy}
+          onClick={() => void confirm()}
+          className="btn border border-warning px-3 py-1 text-warning"
+        >
+          {t('recipes.deleteYes')}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            returnFocus.current = true
+            setConfirming(false)
+          }}
+          className="link"
+        >
+          {t('recipes.cancel')}
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex items-center gap-4 text-sm">
+      {children}
+      <button
+        ref={deleteButton}
+        type="button"
+        aria-label={t('recipes.deleteLabel', { name })}
+        onClick={() => setConfirming(true)}
+        className="link text-warning"
+      >
+        {t('recipes.delete')}
+      </button>
+    </div>
+  )
+}
+
+function ErrorLine({ code }: { code: string | null }) {
+  const { t } = useTranslation()
+  if (!code) return null
+  return (
+    <p role="alert" className="text-sm text-warning">
+      {t(`recipes.errors.${code}` as 'recipes.errors.failed', {
+        defaultValue: t('recipes.errors.failed'),
+      })}
+    </p>
+  )
+}
+
+function RecipeRow({ recipe }: { recipe: RecipeItem }) {
+  const { t } = useTranslation()
+  const language = useLanguage()
+  const actions = useRecipeActions()
+  const [error, setError] = useState<string | null>(null)
+
+  const remove = async () => {
     setError(null)
     try {
       await actions.deleteRecipe(recipe.id)
+      return true
     } catch (caught) {
       setError(recipeErrorCode(caught))
-      setBusy(false)
-      setConfirming(false)
+      return false
     }
   }
 
@@ -101,57 +181,17 @@ function RecipeRow({ recipe }: { recipe: RecipeItem }) {
           {recipe.name}
         </Link>
         {meta && <p className="text-sm text-muted">{meta}</p>}
-        {error && (
-          <p role="alert" className="text-sm text-warning">
-            {t(`recipes.errors.${error}` as 'recipes.errors.failed', {
-              defaultValue: t('recipes.errors.failed'),
-            })}
-          </p>
-        )}
+        <ErrorLine code={error} />
       </div>
-      {confirming ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm" role="group">
-          <span>{t('recipes.deleteConfirm', { name: recipe.name })}</span>
-          <button
-            ref={yes}
-            type="button"
-            disabled={busy}
-            onClick={() => void remove()}
-            className="btn border border-warning px-3 py-1 text-warning"
-          >
-            {t('recipes.deleteYes')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              returnFocus.current = true
-              setConfirming(false)
-            }}
-            className="link"
-          >
-            {t('recipes.cancel')}
-          </button>
-        </div>
-      ) : (
-        <div className="flex items-center gap-4 text-sm">
-          <Link
-            to={localePath(language, `/my-recipes/${recipe.id}/edit`)}
-            aria-label={t('recipes.editLabel', { name: recipe.name })}
-            className="link"
-          >
-            {t('recipes.edit')}
-          </Link>
-          <button
-            ref={deleteButton}
-            type="button"
-            aria-label={t('recipes.deleteLabel', { name: recipe.name })}
-            onClick={() => setConfirming(true)}
-            className="link text-warning"
-          >
-            {t('recipes.delete')}
-          </button>
-        </div>
-      )}
+      <ConfirmDelete name={recipe.name} onConfirm={remove}>
+        <Link
+          to={localePath(language, `/my-recipes/${recipe.id}/edit`)}
+          aria-label={t('recipes.editLabel', { name: recipe.name })}
+          className="link"
+        >
+          {t('recipes.edit')}
+        </Link>
+      </ConfirmDelete>
     </li>
   )
 }
@@ -186,20 +226,37 @@ function OwnIngredientRow({ ingredient }: { ingredient: OwnIngredient }) {
   const { t } = useTranslation()
   const language = useLanguage()
   const actions = useRecipeActions()
-  const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+  useEffect(() => {
+    if (!editing && returnFocus.current) editButton.current?.focus()
+  }, [editing])
   // Ошибка помнит, при скольких рецептах случилась: убрали ингредиент из
   // рецептов — устаревшее «используется» больше не показываем.
   const [failure, setFailure] = useState<{ code: string; count: number } | null>(null)
   const error = failure?.count === ingredient.recipe_count ? failure.code : null
   const remove = async () => {
-    setBusy(true)
     setFailure(null)
     try {
       await actions.deleteIngredient(ingredient.id)
+      return true
     } catch (caught) {
       setFailure({ code: recipeErrorCode(caught), count: ingredient.recipe_count })
-      setBusy(false)
+      return false
     }
+  }
+  const close = () => {
+    returnFocus.current = true
+    setEditing(false)
+  }
+
+  if (editing) {
+    return (
+      <li className="px-4 py-3">
+        <OwnIngredientForm ingredient={ingredient} onDone={close} />
+      </li>
+    )
   }
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
@@ -215,23 +272,120 @@ function OwnIngredientRow({ ingredient }: { ingredient: OwnIngredient }) {
             ? t('recipes.usedIn', { count: ingredient.recipe_count })
             : t('recipes.notUsed')}
         </span>
-        {error && (
-          <p role="alert" className="text-sm text-warning">
-            {t(`recipes.errors.${error}` as 'recipes.errors.failed', {
-              defaultValue: t('recipes.errors.failed'),
-            })}
-          </p>
-        )}
+        <ErrorLine code={error} />
       </div>
-      <button
-        type="button"
-        disabled={busy}
-        aria-label={t('recipes.deleteLabel', { name: ingredient.name })}
-        onClick={() => void remove()}
-        className="link text-sm text-warning disabled:opacity-50"
-      >
-        {t('recipes.delete')}
-      </button>
+      <ConfirmDelete name={ingredient.name} onConfirm={remove}>
+        <button
+          ref={editButton}
+          type="button"
+          aria-label={t('recipes.editLabel', { name: ingredient.name })}
+          onClick={() => setEditing(true)}
+          className="link"
+        >
+          {t('recipes.edit')}
+        </button>
+      </ConfirmDelete>
     </li>
+  )
+}
+
+/** Правка своего ингредиента: название, алкогольный ли, крепость. */
+function OwnIngredientForm({
+  ingredient,
+  onDone,
+}: {
+  ingredient: OwnIngredient
+  onDone: () => void
+}) {
+  const { t } = useTranslation()
+  const actions = useRecipeActions()
+  const { includeAlcoholic } = useAgeGate()
+  const ids = { name: useId(), abv: useId() }
+  const [name, setName] = useState(ingredient.name)
+  const [alcoholic, setAlcoholic] = useState(ingredient.is_alcoholic)
+  const [abv, setAbv] = useState(ingredient.abv === null ? '' : String(ingredient.abv))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
+  useEffect(() => nameInput.current?.focus(), [])
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    const abvText = abv.trim().replace(',', '.')
+    const abvValue = alcoholic && abvText !== '' ? Number(abvText) : null
+    if (!name.trim()) return setError('required')
+    if (abvValue !== null && !(abvValue >= 0 && abvValue <= 100)) return setError('abvInvalid')
+    setBusy(true)
+    setError(null)
+    try {
+      await actions.updateIngredient(ingredient.id, {
+        locale: ingredient.locale,
+        name: name.trim(),
+        category: ingredient.category?.slug ?? null,
+        is_alcoholic: alcoholic,
+        abv: abvValue,
+      })
+      onDone()
+    } catch (caught) {
+      setError(recipeErrorCode(caught))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void save(event)} noValidate className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <label htmlFor={ids.name} className="text-sm">
+          {t('recipes.ingredientName')}
+        </label>
+        <input
+          ref={nameInput}
+          id={ids.name}
+          value={name}
+          maxLength={150}
+          onChange={(event) => setName(event.target.value)}
+          className={INPUT_CLASS}
+        />
+      </div>
+      {includeAlcoholic && (
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex items-center gap-2 pb-2 text-sm">
+            <input
+              type="checkbox"
+              checked={alcoholic}
+              onChange={(event) => setAlcoholic(event.target.checked)}
+            />
+            {t('recipes.alcoholic')}
+          </label>
+          {alcoholic && (
+            <div className="flex w-28 flex-col gap-1">
+              <label htmlFor={ids.abv} className="text-sm">
+                {t('recipes.abv')}
+              </label>
+              <input
+                id={ids.abv}
+                inputMode="decimal"
+                value={abv}
+                onChange={(event) => setAbv(event.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      <ErrorLine code={error} />
+      <div className="flex items-center gap-3">
+        <button
+          type="submit"
+          disabled={busy}
+          className="btn btn-secondary px-3 py-1 text-sm disabled:opacity-50"
+        >
+          {t('recipes.saveIngredient')}
+        </button>
+        <button type="button" onClick={onDone} className="link text-sm">
+          {t('recipes.cancel')}
+        </button>
+      </div>
+    </form>
   )
 }

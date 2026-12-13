@@ -105,6 +105,16 @@ export function recipeErrorCode(error: unknown): string {
   return error.status === 404 ? 'not_found' : 'failed'
 }
 
+/** Ссылки из ошибки 422 (`unknown_ingredient`): какие slug сервер не нашёл. */
+export function recipeErrorValues(error: unknown): string[] {
+  if (!(error instanceof ApiError)) return []
+  const detail = error.detail
+  if (detail && typeof detail === 'object' && 'values' in detail && Array.isArray(detail.values)) {
+    return detail.values.map(String)
+  }
+  return []
+}
+
 export function useMyRecipes() {
   const user = useUser()
   const language = useLanguage()
@@ -120,9 +130,11 @@ export function useMyRecipes() {
 export function useRecipe(id: number | null) {
   const user = useUser()
   const language = useLanguage()
+  const { includeAlcoholic } = useAgeGate()
+  const params = { include_alcoholic: includeAlcoholic }
   return useQuery({
-    queryKey: ['me', 'recipe', id, language],
-    queryFn: ({ signal }) => apiGet<Recipe>(`/me/recipes/${id}`, { language, signal }),
+    queryKey: ['me', 'recipe', id, language, params],
+    queryFn: ({ signal }) => apiGet<Recipe>(`/me/recipes/${id}`, { params, language, signal }),
     enabled: user !== null && id !== null,
   })
 }
@@ -130,9 +142,12 @@ export function useRecipe(id: number | null) {
 export function useOwnIngredients() {
   const user = useUser()
   const language = useLanguage()
+  const { includeAlcoholic } = useAgeGate()
+  const params = { include_alcoholic: includeAlcoholic }
   return useQuery({
-    queryKey: ['me', 'own-ingredients', language],
-    queryFn: ({ signal }) => apiGet<OwnIngredient[]>('/me/ingredients', { language, signal }),
+    queryKey: ['me', 'own-ingredients', language, params],
+    queryFn: ({ signal }) =>
+      apiGet<OwnIngredient[]>('/me/ingredients', { params, language, signal }),
     enabled: user !== null,
   })
 }
@@ -143,8 +158,10 @@ const VIEWER_QUERIES = new Set(['cocktail', 'ingredient', 'ingredients', 'match'
 export function useRecipeActions() {
   const queryClient = useQueryClient()
   const language = useLanguage()
+  const { includeAlcoholic } = useAgeGate()
   return useMemo(() => {
-    const options = { language }
+    // Гейт 18+ действует и на свои записи: без него алкогольное не принимается.
+    const options = { language, params: { include_alcoholic: includeAlcoholic } }
     const refresh = async () => {
       await Promise.all([
         queryClient.invalidateQueries({
@@ -180,5 +197,5 @@ export function useRecipeActions() {
         apiSend<null>('DELETE', `/me/ingredients/${id}`, undefined, options),
       ),
     }
-  }, [queryClient, language])
+  }, [queryClient, language, includeAlcoholic])
 }

@@ -182,7 +182,12 @@ export function mockCatalogApi({
     })),
   })
   // Свои рецепты и ингредиенты (этап 9).
-  const recipesApi = (path: string, method: string, body: Record<string, unknown>) => {
+  const recipesApi = (
+    path: string,
+    method: string,
+    body: Record<string, unknown>,
+    include: boolean,
+  ) => {
     if (path === '/me/recipes' && method === 'GET') {
       const items = [...store.recipes.values()].reverse().map((recipe) => ({
         ...recipeDetail(recipe),
@@ -233,6 +238,8 @@ export function mockCatalogApi({
         })),
       )
     if (path === '/me/ingredients' && method === 'POST') {
+      if (body.is_alcoholic && !include)
+        return json({ detail: 'Age confirmation required', age_gate: true }, 451)
       const ingredient: OwnIngredient = {
         ...named(slugOf(String(body.name)), String(body.name)),
         id: nextId++,
@@ -249,6 +256,17 @@ export function mockCatalogApi({
       return json(ingredient, 201)
     }
     const ownIngredient = path.match(/^\/me\/ingredients\/(\d+)$/)
+    if (ownIngredient && method === 'PUT') {
+      const id = Number(ownIngredient[1])
+      const target = store.ownIngredients.find((item) => item.id === id)
+      if (!target) return json({ detail: 'not_found' }, 404)
+      Object.assign(target, {
+        name: String(body.name),
+        is_alcoholic: Boolean(body.is_alcoholic),
+        abv: (body.abv as number | null) ?? null,
+      })
+      return json(target)
+    }
     if (ownIngredient && method === 'DELETE') {
       const id = Number(ownIngredient[1])
       const target = store.ownIngredients.find((item) => item.id === id)
@@ -424,7 +442,9 @@ export function mockCatalogApi({
         current = { ...current, age_confirmed: true }
         return json(current)
       }
-      const personal = personalApi(path, method, body) ?? recipesApi(path, method, body)
+      const personal =
+        personalApi(path, method, body) ??
+        recipesApi(path, method, body, url.searchParams.get('include_alcoholic') === 'true')
       if (personal) return personal
       if (path === '/me') return json(current)
     }

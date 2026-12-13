@@ -3,7 +3,7 @@ from dataclasses import replace
 from fastapi import APIRouter
 
 from app.api.cocktails import Filters
-from app.api.deps import DbSession, Locale, OptionalUser, PageParams
+from app.api.deps import DbSession, Locale, PageParams, ViewerUser
 from app.schemas.catalog import MatchPage, MatchRequest
 from app.services.matching import match_cocktails
 
@@ -17,7 +17,7 @@ def match(
     locale: Locale,
     filters: Filters,
     pagination: PageParams,
-    user: OptionalUser,
+    user: ViewerUser,
 ) -> MatchPage:
     """Что приготовить из бара: коктейли, где хватает всего или не хватает 1–2
     ингредиентов. Базовые (лёд, вода, сахар…) есть всегда, опциональные не считаются,
