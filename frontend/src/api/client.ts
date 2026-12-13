@@ -194,6 +194,15 @@ export function apiSend<T>(
   })
 }
 
+/** POST файла как есть (фото в админке): тип — из самого файла. */
+export function apiUpload<T>(path: string, file: Blob, options: GetOptions): Promise<T> {
+  return request<T>(path, options, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  })
+}
+
 /** POST с JSON-телом (подбор и действия входа). */
 export function apiPost<T>(path: string, body: unknown, options: GetOptions): Promise<T> {
   return apiSend<T>('POST', path, body, options)

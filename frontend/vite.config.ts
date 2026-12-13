@@ -11,6 +11,8 @@ export default defineConfig({
     proxy: {
       // xfwd: бэкенд видит адрес клиента, а не прокси (лимиты попыток — на каждого).
       '/api': { target: 'http://localhost:8000', xfwd: true },
+      // Фото, загруженные в админке.
+      '/media': { target: 'http://localhost:8000' },
     },
   },
   build: {

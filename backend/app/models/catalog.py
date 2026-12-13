@@ -37,7 +37,7 @@ from app.core.constants import (
     UNITS,
     sql_in,
 )
-from app.db.base import Base, TimestampMixin
+from app.db.base import Base, CreatedAtMixin, TimestampMixin
 
 LOCALE_CHECK = sql_in("locale", LOCALES)
 
@@ -325,3 +325,14 @@ class CocktailIngredient(Base):
 
     cocktail: Mapped[Cocktail] = relationship(back_populates="ingredients")
     ingredient: Mapped[Ingredient] = relationship(back_populates="cocktail_links")
+
+
+# --- Исключения импорта ------------------------------------------------------
+
+
+class ImportExclusion(CreatedAtMixin, Base):
+    """Коктейль источника, удалённый в админке: повторный импорт его не возвращает."""
+
+    __tablename__ = "import_exclusions"
+
+    external_id: Mapped[str] = mapped_column(String(64), primary_key=True)
