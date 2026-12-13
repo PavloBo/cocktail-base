@@ -11,6 +11,7 @@ from app.api.deps import (
     PageParams,
     SlugPath,
     SlugValue,
+    ViewerUser,
     clean_search_query,
     slug_list,
 )
@@ -26,6 +27,7 @@ router = APIRouter(tags=["ingredients"])
 def list_ingredients(
     db: DbSession,
     locale: Locale,
+    user: ViewerUser,
     pagination: PageParams,
     include_alcoholic: IncludeAlcoholic = False,
     alcoholic: Annotated[bool | None, Query()] = None,
@@ -46,7 +48,7 @@ def list_ingredients(
         AfterValidator(lambda value: clean_search_query(value) if value is not None else None),
     ] = None,
 ) -> Page[IngredientSummary]:
-    """Ингредиенты по алфавиту на языке запроса, с числом коктейлей."""
+    """Ингредиенты по алфавиту на языке запроса, с числом коктейлей. Вошедшему — и свои."""
     items, total = catalog.list_ingredients(
         db,
         include_alcoholic=include_alcoholic,
@@ -55,6 +57,7 @@ def list_ingredients(
         slugs=tuple(slug or ()),
         basic=basic,
         query=q,
+        viewer_id=user.id if user else None,
         locale=locale,
         offset=pagination.offset,
         limit=pagination.page_size,
@@ -64,11 +67,21 @@ def list_ingredients(
 
 @router.get("/ingredients/{slug}", response_model=IngredientDetail, responses=AGE_GATE_RESPONSE)
 def get_ingredient(
-    slug: SlugPath, db: DbSession, locale: Locale, include_alcoholic: IncludeAlcoholic = False
+    slug: SlugPath,
+    db: DbSession,
+    locale: Locale,
+    user: ViewerUser,
+    include_alcoholic: IncludeAlcoholic = False,
 ) -> IngredientDetail:
-    """Карточка ингредиента: описание, замены, коктейли с ним."""
+    """Карточка ингредиента: описание, замены, коктейли с ним. Свой — только владельцу."""
     try:
-        return catalog.get_ingredient(db, slug, locale=locale, include_alcoholic=include_alcoholic)
+        return catalog.get_ingredient(
+            db,
+            slug,
+            locale=locale,
+            include_alcoholic=include_alcoholic,
+            viewer_id=user.id if user else None,
+        )
     except catalog.NotFound:
         raise HTTPException(404, "Ingredient not found") from None
 

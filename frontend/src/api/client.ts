@@ -37,6 +37,8 @@ interface GetOptions {
   params?: QueryParams
   language: Language
   signal?: AbortSignal
+  /** Кем клиент себя считает (id вошедшего) — для ответов со своими записями. */
+  viewer?: number | null
 }
 
 // --- CSRF и сессия ---------------------------------------------------------------
@@ -70,15 +72,30 @@ async function csrfToken(): Promise<string> {
   return csrfRequest
 }
 
-let refreshRequest: Promise<boolean> | null = null
+/** Чем кончилось обновление сессии: обновлена, сервер отказал, не дозвонились. */
+type RefreshOutcome = 'ok' | 'denied' | 'failed'
 
-async function sendRefresh(): Promise<boolean> {
+async function sendRefresh(): Promise<RefreshOutcome> {
   const response = await fetch(buildUrl('/auth/refresh'), {
     method: 'POST',
     headers: { 'X-CSRF-Token': await csrfToken() },
   })
   // 409 — тот же токен только что обновила другая вкладка: новые cookie уже у браузера.
-  return response.ok || response.status === 409
+  if (response.ok || response.status === 409) return 'ok'
+  // 5xx — сервер не ответил по существу: сессия, может быть, жива.
+  return response.status >= 500 ? 'failed' : 'denied'
+}
+
+let refreshRequest: Promise<RefreshOutcome> | null = null
+
+function refreshOutcome(): Promise<RefreshOutcome> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  refreshRequest ??= (locks ? locks.request('drink-refresh', sendRefresh) : sendRefresh())
+    .catch((): RefreshOutcome => 'failed')
+    .finally(() => {
+      refreshRequest = null
+    })
+  return refreshRequest
 }
 
 /**
@@ -87,28 +104,33 @@ async function sendRefresh(): Promise<boolean> {
  * дождавшаяся своей очереди, отправит уже новый токен, а не тот, что только что
  * сменился (сервер счёл бы старый токен украденным).
  */
-export function refreshSession(): Promise<boolean> {
-  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
-  refreshRequest ??= (locks ? locks.request('drink-refresh', sendRefresh) : sendRefresh())
-    .catch(() => false)
-    .finally(() => {
-      refreshRequest = null
-    })
-  return refreshRequest
+export async function refreshSession(): Promise<boolean> {
+  return (await refreshOutcome()) === 'ok'
 }
 
 type SessionLostListener = () => void
 const sessionLostListeners = new Set<SessionLostListener>()
 
-/** Сессия кончилась (401 на личных данных, обновить не удалось) — интерфейс выходит. */
+/** Сессия кончилась (401 на личных данных, сервер отказал в обновлении) — интерфейс выходит. */
 export function onSessionLost(listener: SessionLostListener): () => void {
   sessionLostListeners.add(listener)
   return () => sessionLostListeners.delete(listener)
 }
 
+const viewerChangedListeners = new Set<SessionLostListener>()
+
+/**
+ * Сессия жива, но сервер видит другого пользователя (в соседней вкладке вошли
+ * под другим аккаунтом): интерфейсу пора спросить, кто вошёл.
+ */
+export function onViewerChanged(listener: SessionLostListener): () => void {
+  viewerChangedListeners.add(listener)
+  return () => viewerChangedListeners.delete(listener)
+}
+
 async function request<T>(
   path: string,
-  { params, language, signal }: GetOptions,
+  { params, language, signal, viewer }: GetOptions,
   init: RequestInit = {},
   retried = false,
 ): Promise<T> {
@@ -117,6 +139,7 @@ async function request<T>(
     Accept: 'application/json',
     ...(init.headers as Record<string, string> | undefined),
   }
+  if (viewer != null) headers['X-Viewer'] = String(viewer)
   // Подбор только читает (POST — из-за размера тела): сервер не требует CSRF.
   if (UNSAFE.has(method) && path !== '/match') headers['X-CSRF-Token'] = await csrfToken()
   const response = await fetch(buildUrl(path, { ...params, lang: language }), {
@@ -124,12 +147,22 @@ async function request<T>(
     headers,
     signal,
   })
-  // Access-токен живёт 15 минут: на личных данных при 401 пробуем обновить сессию.
-  if (response.status === 401 && path.startsWith('/me')) {
-    if (!retried && (await refreshSession())) {
-      return request<T>(path, { params, language, signal }, init, true)
+  // Access-токен живёт 15 минут: на личных данных (и на ответах для вошедшего,
+  // `X-Viewer`) при 401 пробуем обновить сессию.
+  if (response.status === 401 && (path.startsWith('/me') || viewer != null)) {
+    const outcome = retried ? null : await refreshOutcome()
+    if (outcome === 'ok') {
+      return request<T>(path, { params, language, signal, viewer }, init, true)
     }
-    for (const listener of sessionLostListeners) listener()
+    if (outcome === 'denied') {
+      for (const listener of sessionLostListeners) listener()
+    } else if (retried && viewer != null) {
+      // Обновили — а сервер всё равно видит не того: вошёл другой пользователь.
+      for (const listener of viewerChangedListeners) listener()
+    } else if (retried) {
+      for (const listener of sessionLostListeners) listener()
+    }
+    // 'failed' — сеть или сервер не ответили: сессия, может быть, жива, не выходим.
   }
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null)

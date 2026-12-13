@@ -1,5 +1,8 @@
 """Подбор «что приготовить из моего бара» (SPEC §4.1).
 
+Вошедшему (``filters.viewer_id``) подбираются и его рецепты, а его приватные
+ингредиенты в баре засчитываются.
+
 Правила:
 - базовые ингредиенты (`is_basic`: лёд, вода, сахар…) есть всегда;
 - опциональные строки рецепта не бывают «недостающими»;
@@ -24,7 +27,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Cocktail, CocktailIngredient, Ingredient, Substitution
-from app.models.visibility import is_public, visible_to
+from app.models.visibility import visible_to
 from app.schemas.catalog import IngredientRef, MatchResult, UsedSubstitution
 from app.services.catalog import (
     CocktailFilters,
@@ -62,7 +65,9 @@ class MatchOutcome:
     counts: list[int]
 
 
-def _bar_ids(db: Session, slugs: Sequence[str], include_alcoholic: bool) -> set[int]:
+def _bar_ids(
+    db: Session, slugs: Sequence[str], include_alcoholic: bool, viewer_id: int | None
+) -> set[int]:
     if not slugs:
         return set()
     # Без 18+ алкогольное из бара не участвует — как и везде в каталоге. Базовые есть
@@ -71,7 +76,7 @@ def _bar_ids(db: Session, slugs: Sequence[str], include_alcoholic: bool) -> set[
         db.scalars(
             select(Ingredient.id).where(
                 Ingredient.slug.in_(slugs),
-                visible_ingredient(include_alcoholic),
+                visible_ingredient(include_alcoholic, viewer_id),
                 ~Ingredient.is_basic,
             )
         )
@@ -79,7 +84,7 @@ def _bar_ids(db: Session, slugs: Sequence[str], include_alcoholic: bool) -> set[
 
 
 def _available_substitutes(
-    db: Session, bar: set[int], include_alcoholic: bool
+    db: Session, bar: set[int], include_alcoholic: bool, viewer_id: int | None
 ) -> dict[int, list[tuple[int, bool]]]:
     """Ингредиент → [(замена, из бара ли)], сначала замены из бара, потом базовые;
     внутри — по id, чтобы выбор был стабильным."""
@@ -89,7 +94,7 @@ def _available_substitutes(
         .join(Ingredient, Ingredient.id == Substitution.substitute_id)
         .where(
             or_(Substitution.substitute_id.in_(bar), Ingredient.is_basic),
-            visible_ingredient(include_alcoholic),
+            visible_ingredient(include_alcoholic, viewer_id),
         )
     )
     for ingredient_id, substitute_id in rows:
@@ -126,11 +131,11 @@ def _candidates(
         )
         .join(Ingredient, Ingredient.id == CocktailIngredient.ingredient_id)
         .join(Cocktail, Cocktail.id == CocktailIngredient.cocktail_id)
-        # Приватный ингредиент в публичном рецепте — ошибка данных: в подборе его нет.
+        # Чужой приватный ингредиент в рецепте — ошибка данных: в подборе его нет.
         .where(
             CocktailIngredient.cocktail_id.in_(cocktails.with_only_columns(Cocktail.id)),
             CocktailIngredient.cocktail_id.in_(relevant),
-            is_public(Ingredient),
+            visible_to(Ingredient, filters.viewer_id),
         )
         .order_by(CocktailIngredient.cocktail_id, CocktailIngredient.sort_order)
     )
@@ -167,11 +172,11 @@ def match_cocktails(
     limit: int,
 ) -> MatchOutcome:
     counts = [0] * (max_missing + 1)
-    bar = _bar_ids(db, bar_slugs, filters.include_alcoholic)
+    bar = _bar_ids(db, bar_slugs, filters.include_alcoholic, filters.viewer_id)
     if not bar:
         return MatchOutcome(items=[], total=0, counts=counts)
 
-    substitutes = _available_substitutes(db, bar, filters.include_alcoholic)
+    substitutes = _available_substitutes(db, bar, filters.include_alcoholic, filters.viewer_id)
     found = [
         candidate
         for candidate in _candidates(db, filters, bar, substitutes)
@@ -197,8 +202,8 @@ def missing_ingredients(
     """Чего не хватает в баре для каждого коктейля — по тем же правилам, что и в
     подборе: базовые есть всегда, опциональные не нужны, замена из бара или базовая
     закрывает ингредиент. Для списка покупок."""
-    bar = _bar_ids(db, bar_slugs, include_alcoholic)
-    substitutes = _available_substitutes(db, bar, include_alcoholic)
+    bar = _bar_ids(db, bar_slugs, include_alcoholic, user_id)
+    substitutes = _available_substitutes(db, bar, include_alcoholic, user_id)
     result: dict[int, list[int]] = {cocktail_id: [] for cocktail_id in cocktail_ids}
     conditions = [
         CocktailIngredient.cocktail_id.in_(cocktail_ids),

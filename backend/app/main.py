@@ -4,7 +4,18 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, cocktails, health, ingredients, match, me, personal, reference, search
+from app.api import (
+    auth,
+    cocktails,
+    health,
+    ingredients,
+    match,
+    me,
+    personal,
+    recipes,
+    reference,
+    search,
+)
 from app.api.errors import register_error_handlers
 from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import Settings, get_settings
@@ -16,7 +27,7 @@ from app.services.google import GoogleClient
 from app.services.mail import MemoryMailer, SmtpMailer
 
 CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
-CORS_HEADERS = ["Content-Type", "Accept-Language", "X-CSRF-Token"]
+CORS_HEADERS = ["Content-Type", "Accept-Language", "X-CSRF-Token", "X-Viewer"]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -62,7 +73,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestLogMiddleware)
 
     api = APIRouter(prefix="/api/v1")
-    for router in (health, cocktails, ingredients, reference, search, match, auth, me, personal):
+    routers = (health, cocktails, ingredients, reference, search, match, auth, me)
+    routers += (personal, recipes)
+    for router in routers:
         api.include_router(router.router)
     app.include_router(api)
     return app

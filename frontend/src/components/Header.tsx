@@ -16,6 +16,7 @@ const NAV = [
 const PERSONAL_NAV = [
   { path: '/favorites', key: 'nav.favorites' },
   { path: '/shopping-list', key: 'nav.shopping' },
+  { path: '/my-recipes', key: 'nav.myRecipes' },
 ] as const
 
 export function Header() {

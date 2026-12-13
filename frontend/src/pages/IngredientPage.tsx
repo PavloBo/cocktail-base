@@ -118,11 +118,15 @@ function IngredientView({ ingredient }: { ingredient: IngredientDetail }) {
           <h2 id={ids.cocktails} className="text-xl font-semibold">
             {t('ingredient.cocktails')}
           </h2>
-          {ingredient.cocktail_count > ingredient.cocktails.length && (
-            <Link to={allCocktails} className="link">
-              {t('ingredient.allCocktails', { count: ingredient.cocktail_count })}
-            </Link>
-          )}
+          {/* Число — публичные коктейли (их и покажет каталог); у своего ингредиента
+              только свои рецепты, каталог их не знает. */}
+          {!ingredient.is_private &&
+            ingredient.cocktail_count >
+              ingredient.cocktails.filter((cocktail) => !cocktail.is_private).length && (
+              <Link to={allCocktails} className="link">
+                {t('ingredient.allCocktails', { count: ingredient.cocktail_count })}
+              </Link>
+            )}
         </div>
         <div className="mt-4">
           {ingredient.cocktails.length > 0 ? (

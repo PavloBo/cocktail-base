@@ -121,11 +121,44 @@ def get_optional_user(
     return user
 
 
-def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -> User:
+PRIVATE_CACHE = "private, no-store"
+
+
+def get_current_user(
+    response: Response, user: Annotated[User | None, Depends(get_optional_user)]
+) -> User:
     if user is None:
         raise HTTPException(status_code=401, detail="not_authenticated")
+    # Личные данные: общим кешам их хранить нельзя.
+    response.headers["Cache-Control"] = PRIVATE_CACHE
     return user
 
 
 OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+
+
+def get_viewer(
+    response: Response,
+    user: OptionalUser,
+    x_viewer: Annotated[str | None, Header(include_in_schema=False)] = None,
+) -> User | None:
+    """Кто смотрит ответ, где вошедшему видны и его приватные записи.
+
+    Клиент присылает `X-Viewer: <id>`, если считает себя вошедшим, и кладёт ответ
+    в кеш под этим id. Поэтому приватное показывается только при совпадении
+    заголовка с сессией: без заголовка — всегда ответ гостя (даже при живой
+    cookie), и он не попадёт в «гостевой» кеш клиента с чужими записями.
+    Access-cookie живёт 15 минут и исчезает молча: при расхождении — 401, клиент
+    обновляет сессию и повторяет запрос (или узнаёт, что вошёл другой).
+    """
+    if x_viewer is None:
+        return None
+    if user is None or x_viewer != str(user.id):
+        raise HTTPException(status_code=401, detail="session_expired")
+    # Ответ зависит от того, кто вошёл: общим кешам его хранить нельзя.
+    response.headers["Cache-Control"] = PRIVATE_CACHE
+    return user
+
+
+ViewerUser = Annotated[User | None, Depends(get_viewer)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

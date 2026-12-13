@@ -25,6 +25,8 @@ export interface IngredientRef extends Named {
   is_alcoholic: boolean
   is_basic: boolean
   image_url: string | null
+  /** Свой ингредиент (виден только владельцу). */
+  is_private?: boolean
 }
 
 export interface Substitute extends IngredientRef {
@@ -43,6 +45,8 @@ export interface RecipeLine {
 export interface CocktailBrief extends Named {
   is_alcoholic: boolean
   image_url: string | null
+  /** Свой рецепт (виден только владельцу). */
+  is_private?: boolean
 }
 
 export interface CocktailSummary extends CocktailBrief {
@@ -59,6 +63,8 @@ export interface CocktailDetail extends CocktailSummary {
   instructions: string[]
   content_is_fallback: boolean
   ingredients: RecipeLine[]
+  /** Свой рецепт: id для правки в «Моих рецептах». */
+  recipe_id?: number | null
 }
 
 export interface IngredientSummary extends IngredientRef {

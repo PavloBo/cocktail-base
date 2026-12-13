@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
-import { apiGet, apiSend, onSessionLost, refreshSession } from '../api/client'
+import { apiGet, apiSend, onSessionLost, onViewerChanged, refreshSession } from '../api/client'
 import { forgetGuestBar } from '../bar/barStore'
 import { BAR_KEY, resetBarSync, sessionGeneration } from '../bar/serverBarSync'
 import type { Language } from '../i18n/languages'
@@ -61,11 +61,17 @@ export function useUser(): Profile | null {
   return useSession().data?.user ?? null
 }
 
-/** Личные данные (бар, избранное, оценки, покупки) из кеша — прочь. */
+/**
+ * Личные данные (бар, избранное, оценки, покупки, свои рецепты) из кеша — прочь,
+ * и ответы «для вошедшего» (ключ кончается его id): на общем устройстве им не место.
+ */
 function dropPersonalData(queryClient: ReturnType<typeof useQueryClient>) {
   // Сначала очередь записей бара: её ответы не должны вернуть кеш прежнего пользователя.
   resetBarSync()
-  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] === 'me' })
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === 'me' || typeof queryKey[queryKey.length - 1] === 'number',
+  })
 }
 
 /** Сессия кончилась на сервере (выход на другом устройстве, смена пароля) — выходим и здесь. */
@@ -78,6 +84,20 @@ export function useSessionLost() {
           old?.user ? { ...old, user: null } : old,
         )
         dropPersonalData(queryClient)
+      }),
+    [queryClient],
+  )
+  // В соседней вкладке вошли под другим аккаунтом: прежний пользователь здесь
+  // больше не вошедший (пока ждём ответа — гость, без чужих записей), а кто
+  // теперь — спросим сервер.
+  useEffect(
+    () =>
+      onViewerChanged(() => {
+        queryClient.setQueryData<Session>(SESSION_KEY, (old) =>
+          old?.user ? { ...old, user: null } : old,
+        )
+        dropPersonalData(queryClient)
+        void queryClient.invalidateQueries({ queryKey: SESSION_KEY })
       }),
     [queryClient],
   )

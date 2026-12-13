@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useAgeGate } from '../age-gate/context'
+import { useSession } from '../auth/session'
 import { useLanguage } from '../i18n/useLanguage'
 import { apiGet, apiPost, type Page, type QueryParams } from './client'
 
@@ -18,6 +19,17 @@ import type {
 } from './types'
 
 /**
+ * Кто смотрит — для ответов, где вошедшему видны и его рецепты и ингредиенты
+ * (карточки, список ингредиентов, подбор). Пока сессия неизвестна, такие запросы
+ * ждут: иначе своя карточка сперва показала бы «не найдено». Id входит в ключ
+ * кеша, чтобы чужое не досталось следующему вошедшему в этой вкладке.
+ */
+function useViewer() {
+  const session = useSession()
+  return { ready: !session.isPending, id: session.data?.user?.id ?? null }
+}
+
+/**
  * Хуки запросов каталога. Язык и согласие 18+ входят в ключ кеша: после
  * подтверждения возраста или смены языка данные перезапрашиваются.
  */
@@ -25,15 +37,24 @@ function useCatalogQuery<T>(
   name: string,
   path: string,
   params: QueryParams = {},
-  { enabled = true, keepPrevious = false } = {},
+  { enabled = true, keepPrevious = false, perViewer = false } = {},
 ) {
   const language = useLanguage()
   const { includeAlcoholic } = useAgeGate()
+  const viewer = useViewer()
   const allParams = { ...params, include_alcoholic: includeAlcoholic }
   return useQuery({
-    queryKey: [name, path, language, allParams],
-    queryFn: ({ signal }) => apiGet<T>(path, { params: allParams, language, signal }),
-    enabled,
+    queryKey: perViewer
+      ? [name, path, language, allParams, viewer.id]
+      : [name, path, language, allParams],
+    queryFn: ({ signal }) =>
+      apiGet<T>(path, {
+        params: allParams,
+        language,
+        signal,
+        viewer: perViewer ? viewer.id : null,
+      }),
+    enabled: enabled && (!perViewer || viewer.ready),
     placeholderData: keepPrevious ? keepPreviousData : undefined,
   })
 }
@@ -63,7 +84,12 @@ export function useCocktails(params: CocktailListParams, { enabled = true } = {}
 }
 
 export function useCocktail(slug: string) {
-  return useCatalogQuery<CocktailDetail>('cocktail', `/cocktails/${encodeURIComponent(slug)}`)
+  return useCatalogQuery<CocktailDetail>(
+    'cocktail',
+    `/cocktails/${encodeURIComponent(slug)}`,
+    {},
+    { perViewer: true },
+  )
 }
 
 export function useIngredients(
@@ -82,12 +108,17 @@ export function useIngredients(
     'ingredients',
     '/ingredients',
     { ...params },
-    { enabled, keepPrevious },
+    { enabled, keepPrevious, perViewer: true },
   )
 }
 
 export function useIngredient(slug: string) {
-  return useCatalogQuery<IngredientDetail>('ingredient', `/ingredients/${encodeURIComponent(slug)}`)
+  return useCatalogQuery<IngredientDetail>(
+    'ingredient',
+    `/ingredients/${encodeURIComponent(slug)}`,
+    {},
+    { perViewer: true },
+  )
 }
 
 export function useSearch(q: string) {
@@ -136,13 +167,16 @@ export function useMatch(
 ) {
   const language = useLanguage()
   const { includeAlcoholic } = useAgeGate()
+  const viewer = useViewer()
   const ingredients = [...bar].sort()
   const params = { include_alcoholic: includeAlcoholic, page, page_size: pageSize }
   const body = { ingredients, max_missing: maxMissing, missing }
   return useQuery({
-    queryKey: ['match', language, params, body],
-    queryFn: ({ signal }) => apiPost<MatchPage>('/match', body, { params, language, signal }),
-    enabled: ingredients.length > 0,
+    // Вошедшему подбираются и его рецепты.
+    queryKey: ['match', language, params, body, viewer.id],
+    queryFn: ({ signal }) =>
+      apiPost<MatchPage>('/match', body, { params, language, signal, viewer: viewer.id }),
+    enabled: ingredients.length > 0 && viewer.ready,
     placeholderData: keepPreviousData,
   })
 }
