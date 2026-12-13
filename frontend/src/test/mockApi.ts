@@ -103,6 +103,8 @@ interface Options {
   serverBar?: string[]
   /** Сколько ингредиентов помещается в серверный бар. */
   barLimit?: number
+  /** Сколько позиций помещается в список покупок. */
+  shoppingLimit?: number
 }
 
 function json(body: unknown, status = 200) {
@@ -135,6 +137,7 @@ export function mockCatalogApi({
   google = false,
   serverBar = [],
   barLimit = 100,
+  shoppingLimit = 200,
 }: Options = {}) {
   // Сервер входа в памяти: кто вошёл и что прислали.
   let current: Profile | null = user
@@ -163,6 +166,8 @@ export function mockCatalogApi({
     }
     const barItem = /^\/me\/bar\/([a-z0-9-]+)$/.exec(path)
     if (barItem && method === 'PUT') {
+      if (!bar.includes(barItem[1]) && bar.length >= barLimit)
+        return json({ detail: 'bar_full' }, 409)
       if (!bar.includes(barItem[1])) bar.push(barItem[1])
       return respondBar()
     }
@@ -223,6 +228,8 @@ export function mockCatalogApi({
         const needed = cocktail === 'mojito' ? ['white-rum', 'mint', 'lime'] : ['lime']
         for (const slug of needed.filter((i) => !bar.includes(i))) {
           if (!store.shopping.has(slug)) {
+            if (store.shopping.size >= shoppingLimit)
+              return json({ detail: 'shopping_list_full' }, 409)
             store.shopping.set(slug, [])
             added.push(slug)
           }

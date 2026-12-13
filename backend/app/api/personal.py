@@ -1,5 +1,10 @@
 """Личные данные вошедшего (SPEC §6 «Мой бар», «Избранное», «Оценки/заметки»,
-«Список покупок»). Коктейли и ингредиенты — по slug, как во всём API."""
+«Список покупок»). Коктейли и ингредиенты — по slug, как во всём API.
+
+Гейт 18+: личное к алкогольному коктейлю (прочитать, добавить в избранное,
+оценить, добавить недостающее) — только с include_alcoholic=true, иначе 451, как у
+карточки. Убрать из избранного и оценку можно всегда. Бар — собственный набор
+пользователя, гейта нет: в подборе алкогольное без 18+ и так не участвует."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -112,11 +117,16 @@ def list_favorites(
 
 
 @router.put(
-    "/favorites/{slug}", status_code=204, summary="Добавить в избранное", responses=NOT_FOUND
+    "/favorites/{slug}",
+    status_code=204,
+    summary="Добавить в избранное",
+    responses=AGE_GATE_RESPONSE,
 )
-def add_favorite(slug: SlugPath, user: CurrentUser, db: DbSession) -> Response:
+def add_favorite(
+    slug: SlugPath, user: CurrentUser, db: DbSession, include_alcoholic: IncludeAlcoholic = False
+) -> Response:
     with _errors():
-        personal.set_favorite(db, user, slug, True)
+        personal.set_favorite(db, user, slug, True, include_alcoholic=include_alcoholic)
     db.commit()
     return Response(status_code=204)
 
@@ -126,7 +136,7 @@ def add_favorite(slug: SlugPath, user: CurrentUser, db: DbSession) -> Response:
 )
 def remove_favorite(slug: SlugPath, user: CurrentUser, db: DbSession) -> Response:
     with _errors():
-        personal.set_favorite(db, user, slug, False)
+        personal.set_favorite(db, user, slug, False, include_alcoholic=True)
     db.commit()
     return Response(status_code=204)
 
@@ -138,22 +148,32 @@ def remove_favorite(slug: SlugPath, user: CurrentUser, db: DbSession) -> Respons
     "/cocktails/{slug}",
     response_model=CocktailPersonal,
     summary="Личное к коктейлю: избранное, оценка, заметка, что уже в списке покупок",
-    responses=NOT_FOUND,
+    responses=AGE_GATE_RESPONSE,
 )
-def get_cocktail_personal(slug: SlugPath, user: CurrentUser, db: DbSession) -> CocktailPersonal:
+def get_cocktail_personal(
+    slug: SlugPath, user: CurrentUser, db: DbSession, include_alcoholic: IncludeAlcoholic = False
+) -> CocktailPersonal:
     with _errors():
-        return personal.cocktail_personal(db, user, slug)
+        return personal.cocktail_personal(db, user, slug, include_alcoholic=include_alcoholic)
 
 
 @router.put(
     "/ratings/{slug}",
     response_model=RatingState,
     summary="Оценка 1–5 и заметка (целиком)",
-    responses=NOT_FOUND,
+    responses=AGE_GATE_RESPONSE,
 )
-def set_rating(slug: SlugPath, body: RatingUpdate, user: CurrentUser, db: DbSession) -> RatingState:
+def set_rating(
+    slug: SlugPath,
+    body: RatingUpdate,
+    user: CurrentUser,
+    db: DbSession,
+    include_alcoholic: IncludeAlcoholic = False,
+) -> RatingState:
     with _errors():
-        state = personal.set_rating(db, user, slug, body.rating, body.note)
+        state = personal.set_rating(
+            db, user, slug, body.rating, body.note, include_alcoholic=include_alcoholic
+        )
     db.commit()
     return state
 
@@ -163,7 +183,7 @@ def set_rating(slug: SlugPath, body: RatingUpdate, user: CurrentUser, db: DbSess
 )
 def delete_rating(slug: SlugPath, user: CurrentUser, db: DbSession) -> Response:
     with _errors():
-        personal.set_rating(db, user, slug, None, None)
+        personal.set_rating(db, user, slug, None, None, include_alcoholic=True)
     db.commit()
     return Response(status_code=204)
 

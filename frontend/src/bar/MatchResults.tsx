@@ -9,7 +9,7 @@ import { Loading, LoadError } from '../components/QueryState'
 import { useSession } from '../auth/session'
 import { localePath, useLanguage } from '../i18n/useLanguage'
 import { isOutOfRange } from '../lib/pagination'
-import { usePersonalActions } from '../personal/api'
+import { shoppingError, usePersonalActions } from '../personal/api'
 import { MATCH_GROUPS as GROUPS } from './barStore'
 import { useBar } from './useBar'
 
@@ -180,39 +180,54 @@ function MatchDetails({
 /** Недостающее для коктейля — в список покупок (только для вошедших). */
 function ShoppingShortcut({ slug, name }: { slug: string; name: string }) {
   const { t } = useTranslation()
+  const language = useLanguage()
   const session = useSession()
   const actions = usePersonalActions()
-  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'full' | 'error'>('idle')
+  // Кнопка сменяется ссылкой на список — фокус переводим на неё, а не в начало страницы.
+  const link = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    if (state === 'done') link.current?.focus()
+  }, [state])
   if (!session.data?.user) return null
   const add = async () => {
     setState('busy')
     try {
       await actions.addToShopping([slug])
       setState('done')
-    } catch {
-      setState('error')
+    } catch (error) {
+      setState(shoppingError(error))
     }
   }
   return (
-    <p role="status">
+    <div className="flex flex-wrap items-center gap-x-2">
       {state === 'done' ? (
-        <span className="text-success">{t('personal.inShopping')}</span>
+        <Link
+          ref={link}
+          to={localePath(language, '/shopping-list')}
+          aria-label={`${t('personal.inShopping')}. ${t('personal.openShoppingListFor')}`}
+          className="link text-success"
+        >
+          {t('personal.inShopping')}
+        </Link>
       ) : (
-        <>
-          <button
-            type="button"
-            disabled={state === 'busy'}
-            onClick={() => void add()}
-            aria-label={t('personal.toShoppingFor', { name })}
-            className="link disabled:opacity-50"
-          >
-            {t('personal.toShopping')}
-          </button>
-          {state === 'error' && (
-            <span className="ml-2 text-warning">{t('personal.saveError')}</span>
-          )}
-        </>
+        <button
+          type="button"
+          disabled={state === 'busy'}
+          onClick={() => void add()}
+          aria-label={t('personal.toShoppingFor', { name })}
+          className="link disabled:opacity-50"
+        >
+          {t('personal.toShopping')}
+        </button>
       )}
-    </p>
+      <span role="status" className="text-warning">
+        {state === 'full'
+          ? t('personal.shoppingFull')
+          : state === 'error'
+            ? t('personal.saveError')
+            : ''}
+      </span>
+    </div>
   )
 }

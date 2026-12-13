@@ -38,7 +38,21 @@ Password = Annotated[str, StringConstraints(min_length=PASSWORD_MIN, max_length=
 # только сверху (argon2 считает долго на огромных строках).
 AnyPassword = Annotated[str, StringConstraints(min_length=1, max_length=PASSWORD_MAX)]
 Token = Annotated[str, StringConstraints(min_length=10, max_length=2048)]
-DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+def no_control_chars(value: str, *, allow: str = "") -> str:
+    """Без управляющих символов: NUL PostgreSQL в text не принимает (было бы 500),
+    остальные в имени или заметке — мусор. ``allow`` — разрешённые (перевод строки)."""
+    if any((ord(char) < 32 or ord(char) == 127) and char not in allow for char in value):
+        raise ValueError("Control characters are not allowed")
+    return value
+
+
+DisplayName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    AfterValidator(no_control_chars),
+]
 LocaleCode = Literal[LOCALES]  # type: ignore[valid-type]
 Theme = Literal[THEMES]  # type: ignore[valid-type]
 Units = Literal[UNITS_PREFERENCE]  # type: ignore[valid-type]

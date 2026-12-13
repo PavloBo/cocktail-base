@@ -55,11 +55,11 @@ describe('карточка коктейля', () => {
     expect(await screen.findByRole('button', { name: 'В избранном', pressed: true })).toBeVisible()
     expect(calls(fetchMock, '/me/favorites/virgin-mojito')).toEqual([{ method: 'PUT', body: null }])
 
-    const stars = screen.getByRole('radiogroup', { name: 'Оценка' })
-    await user.click(within(stars).getByRole('radio', { name: '4 из 5' }))
+    const stars = screen.getByRole('group', { name: 'Оценка' })
+    await user.click(within(stars).getByRole('button', { name: '4 из 5' }))
     await waitFor(() =>
-      expect(within(stars).getByRole('radio', { name: '4 из 5' })).toHaveAttribute(
-        'aria-checked',
+      expect(within(stars).getByRole('button', { name: '4 из 5' })).toHaveAttribute(
+        'aria-pressed',
         'true',
       ),
     )
@@ -178,7 +178,55 @@ describe('страницы', () => {
     await user.click(
       within(card).getByRole('button', { name: 'Недостающее для «Мохито» — в список покупок' }),
     )
-    expect(await within(card).findByText('Добавлено в список покупок')).toBeInTheDocument()
+    // Кнопка сменилась ссылкой на список — фокус на ней, а не в начале страницы.
+    expect(
+      await within(card).findByRole('link', { name: /Добавлено в список покупок/ }),
+    ).toHaveFocus()
     expect(calls(fetchMock, '/me/shopping-list')[0].body).toEqual({ cocktails: ['mojito'] })
+  })
+
+  it('звезда не стирает несохранённую заметку', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi({ user: USER })
+    renderApp('/ru/cocktails/virgin-mojito')
+    await user.type(await screen.findByLabelText('Заметка'), 'Черновик')
+    await user.click(screen.getByRole('button', { name: '5 из 5' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '5 из 5' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
+    expect(screen.getByLabelText('Заметка')).toHaveValue('Черновик')
+    expect(screen.getByRole('button', { name: 'Сохранить заметку' })).toBeEnabled()
+  })
+
+  it('полный список покупок — понятное сообщение', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi({ user: USER, shoppingLimit: 0 })
+    renderApp('/ru/cocktails/virgin-mojito')
+    await user.click(await screen.findByRole('button', { name: 'Недостающее — в список покупок' }))
+    expect(await screen.findByText(/Список покупок заполнен/)).toBeInTheDocument()
+  })
+
+  it('ингредиент из списка покупок отмечен в рецепте', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi({ user: USER })
+    renderApp('/ru/cocktails/virgin-mojito')
+    const line = (await screen.findByRole('link', { name: 'Лайм' })).closest('li')!
+    expect(within(line).queryByText(/в списке покупок/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Недостающее — в список покупок' }))
+    expect(await within(line).findByText(/в списке покупок/)).toBeInTheDocument()
+  })
+
+  it('запись бара не прошла — отметка откатывается, причина видна', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi({ user: USER, serverBar: ['mint'], barLimit: 1 })
+    renderApp('/ru/bar')
+    await user.click(await screen.findByRole('button', { name: 'Лайм', pressed: false }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'В баре может быть не больше 100 ингредиентов.',
+    )
+    expect(await screen.findByRole('button', { name: 'Лайм', pressed: false })).toBeInTheDocument()
   })
 })

@@ -297,7 +297,9 @@
     "groupCount_one": "{{group}}: {{count}} коктейль",
     "groupCount_few": "{{group}}: {{count}} коктейлі",
     "groupCount_many": "{{group}}: {{count}} коктейлів",
-    "groupCount_other": "{{group}}: {{count}} коктейлю"
+    "groupCount_other": "{{group}}: {{count}} коктейлю",
+    "saveFailed": "Не вдалося зберегти зміну бару. Спробуйте ще раз.",
+    "dismiss": "Закрити"
   },
   "account": {
     "email": "Email",
@@ -413,6 +415,9 @@
     "cleared": "Список очищено.",
     "toShopping": "Чого бракує — до списку покупок",
     "toShoppingFor": "Чого бракує для «{{name}}» — до списку покупок",
-    "inShopping": "Додано до списку покупок"
+    "inShopping": "Додано до списку покупок",
+    "shoppingFull": "Список покупок заповнений (200 позицій) — приберіть із нього зайве.",
+    "inShoppingList": "у списку покупок",
+    "openShoppingListFor": "Відкрити список покупок"
   }
 }

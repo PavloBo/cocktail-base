@@ -15,6 +15,21 @@ import { useAuthActions, useSessionLost, useUser } from './session'
  * - единицы: всегда из профиля (у них нет значения «не выбрано»).
  * Дальше смена темы в шапке сохраняется и в профиль.
  */
+// Перенос не прошёл (сеть) — повторяем в этой же загрузке: иначе гостевой бар
+// перенёсся бы при следующей и вернул то, что успели убрать из серверного.
+const MERGE_RETRY_DELAYS = [2_000, 10_000, 30_000]
+
+function mergeGuestBar(merge: (slugs: readonly string[]) => Promise<void>, attempt = 0) {
+  const bar = readBarSnapshot()
+  if (!bar.length) return
+  merge(bar)
+    .then(forgetGuestBar)
+    .catch(() => {
+      const delay = MERGE_RETRY_DELAYS[attempt]
+      if (delay !== undefined) setTimeout(() => mergeGuestBar(merge, attempt + 1), delay)
+    })
+}
+
 export function SessionSync() {
   useSessionLost()
   const user = useUser()
@@ -31,14 +46,7 @@ export function SessionSync() {
     if (syncedFor.current === user.id) return
     syncedFor.current = user.id
 
-    const bar = readBarSnapshot()
-    if (bar.length) {
-      // Не перенёсся (сеть) — гостевой бар остаётся и перенесётся при следующей загрузке.
-      void actions
-        .mergeBar(bar)
-        .then(forgetGuestBar)
-        .catch(() => undefined)
-    }
+    mergeGuestBar(actions.mergeBar)
 
     if (ageGate.status === 'confirmed' && !user.age_confirmed) {
       void actions.confirmAge().catch(() => undefined)

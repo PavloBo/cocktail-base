@@ -2,10 +2,10 @@
 
 from typing import Annotated
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.core.constants import MAX_BAR_SIZE
-from app.schemas.auth import Slug, StrictModel
+from app.schemas.auth import Slug, StrictModel, no_control_chars
 from app.schemas.catalog import CocktailBrief, IngredientRef, Named
 
 NOTE_MAX_LENGTH = 2000
@@ -32,7 +32,11 @@ class CocktailPersonal(BaseModel):
     )
 
 
-Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=NOTE_MAX_LENGTH)]
+Note = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=NOTE_MAX_LENGTH),
+    AfterValidator(lambda value: no_control_chars(value, allow="\n\r\t")),
+]
 
 
 class RatingUpdate(StrictModel):

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { useIngredient } from '../api/catalog'
 import type { IngredientDetail } from '../api/types'
+import { BarWriteError } from '../bar/BarWriteError'
 import { useBar } from '../bar/useBar'
 import { AlcoholBadge, FallbackMark } from '../components/Badges'
 import { CocktailGrid } from '../components/CocktailCard'
@@ -157,6 +158,9 @@ function BarToggle({ slug }: { slug: string }) {
         {inBar ? t('ingredient.inBar') : t('ingredient.addToBar')}
       </button>
       {inBar && <span className="text-sm text-muted">{t('ingredient.removeHint')}</span>}
+      <div className="w-full empty:hidden">
+        <BarWriteError />
+      </div>
     </div>
   )
 }

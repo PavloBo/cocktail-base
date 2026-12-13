@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { ApiError } from '../api/client'
@@ -39,6 +39,14 @@ export function ShoppingListPage() {
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
+  // Кнопки подтверждения сменяют друг друга: фокус переводим на появившуюся.
+  const [focusTarget, setFocusTarget] = useState<'yes' | 'clear' | null>(null)
+  const yesButton = useRef<HTMLButtonElement>(null)
+  const clearButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (focusTarget === 'yes') yesButton.current?.focus()
+    if (focusTarget === 'clear') clearButton.current?.focus()
+  }, [focusTarget, confirmClear])
 
   const title = (
     <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">
@@ -118,10 +126,12 @@ export function ShoppingListPage() {
                   <>
                     <span>{t('personal.clearConfirm')}</span>
                     <button
+                      ref={yesButton}
                       type="button"
                       disabled={busy !== null}
                       onClick={() => {
                         setConfirmClear(false)
+                        setFocusTarget(null)
                         void run('*', actions.clearShopping, t('personal.cleared'))
                       }}
                       className="btn btn-primary px-3 py-1 text-sm"
@@ -130,7 +140,10 @@ export function ShoppingListPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setConfirmClear(false)}
+                      onClick={() => {
+                        setConfirmClear(false)
+                        setFocusTarget('clear')
+                      }}
                       className="btn btn-secondary px-3 py-1 text-sm"
                     >
                       {t('bar.cancel')}
@@ -139,7 +152,11 @@ export function ShoppingListPage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setConfirmClear(true)}
+                    ref={clearButton}
+                    onClick={() => {
+                      setConfirmClear(true)
+                      setFocusTarget('yes')
+                    }}
                     className="btn btn-secondary px-3 py-1 text-sm"
                   >
                     {t('personal.clear')}

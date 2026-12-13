@@ -66,12 +66,18 @@ def visible_ingredient_id(db: Session, user: User, slug: str) -> int:
     return ingredient_id
 
 
-def visible_cocktail(db: Session, user: User, slug: str) -> Cocktail:
+def visible_cocktail(
+    db: Session, user: User, slug: str, *, include_alcoholic: bool = True
+) -> Cocktail:
+    """Коктейль, видимый пользователю. include_alcoholic=False — гейт 18+, как у
+    карточки: алкогольный коктейль даёт AgeGateRequired (451)."""
     cocktail = db.scalar(
         select(Cocktail).where(Cocktail.slug == slug, visible_to(Cocktail, user.id))
     )
     if cocktail is None:
         raise NotFound
+    if cocktail.is_alcoholic and not include_alcoholic:
+        raise AgeGateRequired
     return cocktail
 
 
@@ -134,6 +140,9 @@ def merge_bar(db: Session, user: User, slugs: Sequence[str]) -> None:
 
 def add_one_to_bar(db: Session, user: User, slug: str) -> None:
     ingredient_id = visible_ingredient_id(db, user, slug)
+    # Сначала блокировка, потом проверка: иначе два одновременных добавления одного
+    # ингредиента оба решили бы, что его нет, и второе ответило бы «бар полон».
+    lock_user(db, user)
     in_bar = db.get(UserBarItem, (user.id, ingredient_id)) is not None
     if not in_bar and not add_to_bar(db, user, [ingredient_id]):
         raise LimitReached("bar_full")
@@ -187,8 +196,11 @@ def list_favorites(
     return [cocktail_summary(c, locale) for c in cocktails], total, hidden
 
 
-def set_favorite(db: Session, user: User, slug: str, value: bool) -> None:
-    cocktail = visible_cocktail(db, user, slug)
+def set_favorite(
+    db: Session, user: User, slug: str, value: bool, *, include_alcoholic: bool
+) -> None:
+    # Убрать можно всегда; добавить алкогольный — только с 18+.
+    cocktail = visible_cocktail(db, user, slug, include_alcoholic=include_alcoholic or not value)
     if value:
         db.execute(
             insert(Favorite)
@@ -206,8 +218,10 @@ def set_favorite(db: Session, user: User, slug: str, value: bool) -> None:
 # --- Оценки и заметки ---------------------------------------------------------
 
 
-def cocktail_personal(db: Session, user: User, slug: str) -> CocktailPersonal:
-    cocktail = visible_cocktail(db, user, slug)
+def cocktail_personal(
+    db: Session, user: User, slug: str, *, include_alcoholic: bool
+) -> CocktailPersonal:
+    cocktail = visible_cocktail(db, user, slug, include_alcoholic=include_alcoholic)
     favorite = db.get(Favorite, (user.id, cocktail.id)) is not None
     rating = db.get(RatingNote, (user.id, cocktail.id))
     shopping = db.scalars(
@@ -228,10 +242,19 @@ def cocktail_personal(db: Session, user: User, slug: str) -> CocktailPersonal:
 
 
 def set_rating(
-    db: Session, user: User, slug: str, rating: int | None, note: str | None
+    db: Session,
+    user: User,
+    slug: str,
+    rating: int | None,
+    note: str | None,
+    *,
+    include_alcoholic: bool,
 ) -> RatingState:
-    cocktail = visible_cocktail(db, user, slug)
     note = note or None
+    # Убрать оценку можно всегда; поставить алкогольному — только с 18+.
+    cocktail = visible_cocktail(
+        db, user, slug, include_alcoholic=include_alcoholic or (rating is None and note is None)
+    )
     if rating is None and note is None:
         db.execute(
             delete(RatingNote).where(
@@ -380,6 +403,7 @@ def _shopping_item(db: Session, user: User, slug: str) -> ShoppingListItem:
 
 def mark_bought(db: Session, user: User, slug: str) -> None:
     """Куплено: ингредиент — в бар, позиция — из списка (SPEC §4.6)."""
+    lock_user(db, user)
     item = _shopping_item(db, user, slug)
     in_bar = db.get(UserBarItem, (user.id, item.ingredient_id)) is not None
     if not in_bar and not add_to_bar(db, user, [item.ingredient_id]):
@@ -388,6 +412,9 @@ def mark_bought(db: Session, user: User, slug: str) -> None:
 
 
 def remove_from_shopping(db: Session, user: User, slug: str) -> None:
+    # Под той же блокировкой, что и добавление: иначе параллельное добавление
+    # обновило бы уже удалённую позицию (StaleDataError → 500).
+    lock_user(db, user)
     db.delete(_shopping_item(db, user, slug))
 
 

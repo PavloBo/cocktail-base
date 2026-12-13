@@ -1,9 +1,10 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useAgeGate } from '../age-gate/context'
-import { apiGet, apiSend, type Page } from '../api/client'
+import { ApiError, apiGet, apiSend, type Page } from '../api/client'
 import type { CocktailBrief, CocktailSummary, IngredientRef, Named } from '../api/types'
 import { useUser } from '../auth/session'
+import { barSettled } from '../bar/serverBarSync'
 import { useLanguage } from '../i18n/useLanguage'
 
 /**
@@ -42,8 +43,10 @@ export interface ShoppingAdded extends ShoppingList {
   added: string[]
 }
 
-export const BAR_KEY = ['me', 'bar'] as const
-const cocktailKey = (slug: string) => ['me', 'cocktail', slug] as const
+const cocktailKey = (slug: string, includeAlcoholic: boolean) =>
+  ['me', 'cocktail', slug, includeAlcoholic] as const
+const shoppingKey = (language: string, includeAlcoholic: boolean) =>
+  ['me', 'shopping', language, { include_alcoholic: includeAlcoholic }] as const
 
 const enc = encodeURIComponent
 
@@ -63,10 +66,15 @@ export function useFavorites(page: number) {
 export function useCocktailPersonal(slug: string) {
   const user = useUser()
   const language = useLanguage()
+  const { includeAlcoholic } = useAgeGate()
   return useQuery({
-    queryKey: cocktailKey(slug),
+    queryKey: cocktailKey(slug, includeAlcoholic),
     queryFn: ({ signal }) =>
-      apiGet<CocktailPersonal>(`/me/cocktails/${enc(slug)}`, { language, signal }),
+      apiGet<CocktailPersonal>(`/me/cocktails/${enc(slug)}`, {
+        params: { include_alcoholic: includeAlcoholic },
+        language,
+        signal,
+      }),
     enabled: user !== null,
   })
 }
@@ -77,11 +85,16 @@ export function useShoppingList() {
   const { includeAlcoholic } = useAgeGate()
   const params = { include_alcoholic: includeAlcoholic }
   return useQuery({
-    queryKey: ['me', 'shopping', language, params],
+    queryKey: shoppingKey(language, includeAlcoholic),
     queryFn: ({ signal }) =>
       apiGet<ShoppingList>('/me/shopping-list', { params, language, signal }),
     enabled: user !== null,
   })
+}
+
+/** Полный список покупок — отдельное сообщение: повтор тут не поможет. */
+export function shoppingError(error: unknown): 'full' | 'error' {
+  return error instanceof ApiError && error.detail === 'shopping_list_full' ? 'full' : 'error'
 }
 
 /** Изменения личных данных: после ответа сервера нужные запросы обновляются. */
@@ -92,12 +105,14 @@ export function usePersonalActions() {
 
   return useMemo(() => {
     const options = { language }
+    // Алкогольному коктейлю личное ставится только с 18+ (сервер иначе отвечает 451).
+    const gated = { language, params: { include_alcoholic: includeAlcoholic } }
     const refresh = (...keys: string[]) =>
       Promise.all(keys.map((key) => queryClient.invalidateQueries({ queryKey: ['me', key] }))).then(
         () => undefined,
       )
     const patchCocktail = (slug: string, patch: Partial<CocktailPersonal>) =>
-      queryClient.setQueryData<CocktailPersonal>(cocktailKey(slug), (old) =>
+      queryClient.setQueryData<CocktailPersonal>(cocktailKey(slug, includeAlcoholic), (old) =>
         old ? { ...old, ...patch } : old,
       )
 
@@ -107,7 +122,7 @@ export function usePersonalActions() {
           value ? 'PUT' : 'DELETE',
           `/me/favorites/${enc(slug)}`,
           undefined,
-          options,
+          gated,
         )
         patchCocktail(slug, { favorite: value })
         await refresh('favorites')
@@ -117,24 +132,30 @@ export function usePersonalActions() {
           'PUT',
           `/me/ratings/${enc(slug)}`,
           { rating, note },
-          options,
+          gated,
         )
         patchCocktail(slug, saved)
         return saved
       },
       /** Недостающее для коктейлей — в список покупок. Возвращает добавленные позиции. */
       async addToShopping(cocktails: readonly string[]): Promise<ShoppingAdded> {
+        // Недостающее сервер считает по бару: сначала пусть дойдут изменения бара.
+        await barSettled()
         const result = await apiSend<ShoppingAdded>(
           'POST',
           '/me/shopping-list',
           { cocktails },
-          { ...options, params: { include_alcoholic: includeAlcoholic } },
+          gated,
         )
-        await refresh('shopping', 'cocktail')
+        // Ответ — уже весь список: кладём его, а не перезапрашиваем.
+        const { added: _added, ...list } = result
+        queryClient.setQueryData<ShoppingList>(shoppingKey(language, includeAlcoholic), list)
+        await refresh('cocktail')
         return result
       },
       /** Куплено: в бар и из списка. */
       async markBought(ingredient: string) {
+        await barSettled()
         await apiSend<null>(
           'POST',
           `/me/shopping-list/${enc(ingredient)}/bought`,

@@ -257,7 +257,9 @@
     "removeGone": "Remove",
     "added": "Added to the bar: {{name}}",
     "groupCount_one": "{{group}}: {{count}} cocktail",
-    "groupCount_other": "{{group}}: {{count}} cocktails"
+    "groupCount_other": "{{group}}: {{count}} cocktails",
+    "saveFailed": "Could not save the change to your bar. Please try again.",
+    "dismiss": "Dismiss"
   },
   "account": {
     "email": "Email",
@@ -371,6 +373,9 @@
     "cleared": "The list is cleared.",
     "toShopping": "Add what’s missing to the shopping list",
     "toShoppingFor": "Add what “{{name}}” is missing to the shopping list",
-    "inShopping": "Added to the shopping list"
+    "inShopping": "Added to the shopping list",
+    "shoppingFull": "Your shopping list is full (200 items) — remove something first.",
+    "inShoppingList": "on the shopping list",
+    "openShoppingListFor": "Open the shopping list"
   }
 }

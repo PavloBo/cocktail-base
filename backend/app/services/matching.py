@@ -200,16 +200,20 @@ def missing_ingredients(
     bar = _bar_ids(db, bar_slugs, include_alcoholic)
     substitutes = _available_substitutes(db, bar, include_alcoholic)
     result: dict[int, list[int]] = {cocktail_id: [] for cocktail_id in cocktail_ids}
+    conditions = [
+        CocktailIngredient.cocktail_id.in_(cocktail_ids),
+        ~CocktailIngredient.is_optional,
+        ~Ingredient.is_basic,
+        # Чужой приватный ингредиент в рецепте — ошибка данных, в список не попадает.
+        visible_to(Ingredient, user_id),
+    ]
+    if not include_alcoholic:
+        # Без 18+ алкогольное в список не добавляем: там оно всё равно было бы скрыто.
+        conditions.append(~Ingredient.is_alcoholic)
     rows = db.execute(
         select(CocktailIngredient.cocktail_id, CocktailIngredient.ingredient_id)
         .join(Ingredient, Ingredient.id == CocktailIngredient.ingredient_id)
-        .where(
-            CocktailIngredient.cocktail_id.in_(cocktail_ids),
-            ~CocktailIngredient.is_optional,
-            ~Ingredient.is_basic,
-            # Чужой приватный ингредиент в рецепте — ошибка данных, в список не попадает.
-            visible_to(Ingredient, user_id),
-        )
+        .where(*conditions)
         .order_by(CocktailIngredient.cocktail_id, CocktailIngredient.sort_order)
     )
     for cocktail_id, ingredient_id in rows:

@@ -1,9 +1,9 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { useSession } from '../auth/session'
 import { localePath, useLanguage } from '../i18n/useLanguage'
-import { useCocktailPersonal, usePersonalActions } from './api'
+import { shoppingError, useCocktailPersonal, usePersonalActions } from './api'
 
 /** «Войдите, чтобы…» со ссылкой, возвращающей на эту же страницу. */
 export function SignInPrompt({ text }: { text: string }) {
@@ -86,7 +86,7 @@ export function ShoppingButton({ slug }: { slug: string }) {
   const session = useSession()
   const actions = usePersonalActions()
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<{ added: number } | 'error' | null>(null)
+  const [result, setResult] = useState<{ added: number } | 'full' | 'error' | null>(null)
   if (!session.data?.user) return null
 
   const add = async () => {
@@ -94,8 +94,8 @@ export function ShoppingButton({ slug }: { slug: string }) {
     try {
       const response = await actions.addToShopping([slug])
       setResult({ added: response.added.length })
-    } catch {
-      setResult('error')
+    } catch (error) {
+      setResult(shoppingError(error))
     } finally {
       setBusy(false)
     }
@@ -112,8 +112,10 @@ export function ShoppingButton({ slug }: { slug: string }) {
         {t('personal.addMissing')}
       </button>
       <p role="status" className="text-sm text-muted">
-        {result === 'error' ? (
-          <span className="text-warning">{t('personal.saveError')}</span>
+        {result === 'error' || result === 'full' ? (
+          <span className="text-warning">
+            {result === 'full' ? t('personal.shoppingFull') : t('personal.saveError')}
+          </span>
         ) : result ? (
           <>
             {result.added
@@ -140,6 +142,7 @@ export function RatingSection({ slug }: { slug: string }) {
   const [note, setNote] = useState<string | null>(null)
   const [status, setStatus] = useState<'saved' | 'error' | null>(null)
   const [busy, setBusy] = useState(false)
+  const firstStar = useRef<HTMLButtonElement>(null)
 
   if (session.isPending) return null
   const heading = (
@@ -158,13 +161,15 @@ export function RatingSection({ slug }: { slug: string }) {
   if (!saved) return null
   const noteValue = note ?? saved.note ?? ''
 
-  const save = async (rating: number | null, text: string | null) => {
+  // Оценка сохраняется с уже сохранённой заметкой; черновик в поле не трогаем.
+  // После сохранения заметки поле показывает сохранённое (сервер обрезает пробелы).
+  const save = async (rating: number | null, text: string | null, savingNote = false) => {
     setBusy(true)
     setStatus(null)
     try {
-      const result = await actions.saveRating(slug, rating, text)
-      setNote(null) // дальше показываем сохранённое (сервер обрезает пробелы)
-      setStatus(result ? 'saved' : null)
+      await actions.saveRating(slug, rating, text)
+      if (savingNote) setNote(null)
+      setStatus('saved')
     } catch {
       setStatus('error')
     } finally {
@@ -173,20 +178,20 @@ export function RatingSection({ slug }: { slug: string }) {
   }
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
-    void save(saved.rating, noteValue)
+    void save(saved.rating, noteValue, true)
   }
 
   return (
     <section aria-labelledby={ids.title} className="flex flex-col gap-3">
       {heading}
       <div className="flex flex-wrap items-center gap-3">
-        <div role="radiogroup" aria-label={t('personal.rating')} className="flex gap-1">
+        <div role="group" aria-label={t('personal.rating')} className="flex gap-1">
           {[1, 2, 3, 4, 5].map((value) => (
             <button
               key={value}
+              ref={value === 1 ? firstStar : undefined}
               type="button"
-              role="radio"
-              aria-checked={saved.rating === value}
+              aria-pressed={saved.rating === value}
               aria-label={t('personal.ratingValue', { value })}
               disabled={busy}
               onClick={() => void save(value, saved.note)}
@@ -204,7 +209,11 @@ export function RatingSection({ slug }: { slug: string }) {
           <button
             type="button"
             disabled={busy}
-            onClick={() => void save(null, saved.note)}
+            onClick={() => {
+              // Кнопка исчезнет — фокус на звёзды, а не в начало страницы.
+              firstStar.current?.focus()
+              void save(null, saved.note)
+            }}
             className="link text-sm"
           >
             {t('personal.clearRating')}

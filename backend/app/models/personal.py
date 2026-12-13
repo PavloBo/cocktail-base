@@ -28,8 +28,9 @@ class UserBarItem(CreatedAtMixin, Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    # Индекс — для удаления ингредиента (CASCADE): первичный ключ начинается с user_id.
     ingredient_id: Mapped[int] = mapped_column(
-        ForeignKey("ingredients.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("ingredients.id", ondelete="CASCADE"), primary_key=True, index=True
     )
 
 
@@ -40,7 +41,7 @@ class Favorite(CreatedAtMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     cocktail_id: Mapped[int] = mapped_column(
-        ForeignKey("cocktails.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("cocktails.id", ondelete="CASCADE"), primary_key=True, index=True
     )
 
 
@@ -55,7 +56,7 @@ class RatingNote(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     cocktail_id: Mapped[int] = mapped_column(
-        ForeignKey("cocktails.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("cocktails.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     rating: Mapped[int | None] = mapped_column(SmallInteger)
     note: Mapped[str | None] = mapped_column(Text)
@@ -70,7 +71,9 @@ class ShoppingListItem(CreatedAtMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredients.id", ondelete="CASCADE"))
+    ingredient_id: Mapped[int] = mapped_column(
+        ForeignKey("ingredients.id", ondelete="CASCADE"), index=True
+    )
     # Для каких коктейлей нужен ингредиент (для подсказки в списке покупок).
     for_cocktail_ids: Mapped[list[int]] = mapped_column(
         ARRAY(Integer), default=list, server_default=text("'{}'::integer[]")

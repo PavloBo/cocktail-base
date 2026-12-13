@@ -18,6 +18,7 @@ import {
   type UnitSystem,
 } from '../lib/units'
 import { useUnitSystem } from '../lib/useUnitSystem'
+import { useCocktailPersonal } from '../personal/api'
 import { FavoriteButton, RatingSection, ShoppingButton } from '../personal/CocktailActions'
 
 /** Без количества «по вкусу» звучит странно: лёд просто кладут. */
@@ -45,6 +46,8 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
   const language = useLanguage()
   const [servings, setServings] = useState(1)
   const [system, setSystem] = useUnitSystem()
+  // Что из этого коктейля уже в списке покупок (только у вошедшего).
+  const shopping = useCocktailPersonal(cocktail.slug).data?.shopping
   const ids = {
     servings: useId(),
     units: useId(),
@@ -182,6 +185,7 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
                 line={line}
                 servings={servings}
                 system={system}
+                inShopping={shopping?.includes(line.ingredient.slug) ?? false}
               />
             ))}
           </ul>
@@ -220,10 +224,12 @@ function IngredientLine({
   line,
   servings,
   system,
+  inShopping,
 }: {
   line: RecipeLine
   servings: number
   system: UnitSystem
+  inShopping: boolean
 }) {
   const { t, i18n } = useTranslation()
   const language = useLanguage()
@@ -271,6 +277,9 @@ function IngredientLine({
               </svg>
               {t('cocktail.inBar')}
             </span>
+          )}
+          {inShopping && !inBar && (
+            <span className="ml-2 text-sm text-muted">· {t('personal.inShoppingList')}</span>
           )}
           {substituteInBar && (
             <span className="ml-2 text-sm text-muted">

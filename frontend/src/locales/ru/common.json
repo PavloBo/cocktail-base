@@ -297,7 +297,9 @@
     "groupCount_one": "{{group}}: {{count}} коктейль",
     "groupCount_few": "{{group}}: {{count}} коктейля",
     "groupCount_many": "{{group}}: {{count}} коктейлей",
-    "groupCount_other": "{{group}}: {{count}} коктейля"
+    "groupCount_other": "{{group}}: {{count}} коктейля",
+    "saveFailed": "Не удалось сохранить изменение бара. Попробуйте ещё раз.",
+    "dismiss": "Закрыть"
   },
   "account": {
     "email": "Email",
@@ -413,6 +415,9 @@
     "cleared": "Список очищен.",
     "toShopping": "Недостающее — в список покупок",
     "toShoppingFor": "Недостающее для «{{name}}» — в список покупок",
-    "inShopping": "Добавлено в список покупок"
+    "inShopping": "Добавлено в список покупок",
+    "shoppingFull": "Список покупок заполнен (200 позиций) — уберите из него лишнее.",
+    "inShoppingList": "в списке покупок",
+    "openShoppingListFor": "Открыть список покупок"
   }
 }

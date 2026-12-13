@@ -1,11 +1,15 @@
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { apiGet, apiSend } from '../api/client'
 import { useSession } from '../auth/session'
 import type { Language } from '../i18n/languages'
 import { useLanguage } from '../i18n/useLanguage'
-import { BAR_KEY, type BarState } from '../personal/api'
 import { type Bar, MAX_BAR_SIZE, useGuestBar } from './barStore'
+import { BAR_KEY, barSettled, sendBarWrite } from './serverBarSync'
+
+interface BarState {
+  ingredients: string[]
+}
 
 const EMPTY: readonly string[] = []
 
@@ -21,38 +25,17 @@ export function useBar(): Bar {
   return user ? server : guest
 }
 
-// Запросы бара уходят по очереди: иначе «добавить» и «убрать» одного ингредиента
-// могли бы обработаться на сервере в обратном порядке. Ответ последнего запроса —
-// итоговое состояние; промежуточные ответы не перезаписывают то, что уже показано.
-let queue: Promise<unknown> = Promise.resolve()
-let pending = 0
-
-function sendInOrder(
-  queryClient: QueryClient,
-  next: readonly string[],
-  send: () => Promise<BarState>,
-): void {
-  void queryClient.cancelQueries({ queryKey: BAR_KEY })
-  queryClient.setQueryData(BAR_KEY, next)
-  pending += 1
-  queue = queue
-    .then(send)
-    .then((state) => {
-      if (pending === 1) queryClient.setQueryData(BAR_KEY, state.ingredients)
-    })
-    .catch(() => queryClient.invalidateQueries({ queryKey: BAR_KEY }))
-    .finally(() => {
-      pending -= 1
-    })
-}
-
 function useServerBar(enabled: boolean): Bar {
   const queryClient = useQueryClient()
   const language = useLanguage()
   const query = useQuery({
     queryKey: BAR_KEY,
-    queryFn: ({ signal }) =>
-      apiGet<BarState>('/me/bar', { language, signal }).then((state) => state.ingredients),
+    // Пока записи бара в пути, ответ GET был бы промежуточным состоянием.
+    queryFn: async ({ signal }) => {
+      await barSettled()
+      const state = await apiGet<BarState>('/me/bar', { language, signal })
+      return state.ingredients
+    },
     enabled,
     staleTime: 60_000,
   })
@@ -71,7 +54,7 @@ function useServerBar(enabled: boolean): Bar {
     (slug: string) => {
       const bar = current()
       if (bar.includes(slug) || bar.length >= MAX_BAR_SIZE) return
-      sendInOrder(
+      sendBarWrite(
         queryClient,
         [...bar, slug],
         send('PUT', `/me/bar/${encodeURIComponent(slug)}`, undefined, language),
@@ -81,7 +64,7 @@ function useServerBar(enabled: boolean): Bar {
   )
   const remove = useCallback(
     (slug: string) => {
-      sendInOrder(
+      sendBarWrite(
         queryClient,
         current().filter((item) => item !== slug),
         send('DELETE', `/me/bar/${encodeURIComponent(slug)}`, undefined, language),
@@ -92,7 +75,7 @@ function useServerBar(enabled: boolean): Bar {
   const restore = useCallback(
     (next: readonly string[]) => {
       const slugs = [...new Set(next)].slice(0, MAX_BAR_SIZE)
-      sendInOrder(queryClient, slugs, send('PUT', '/me/bar', { ingredients: slugs }, language))
+      sendBarWrite(queryClient, slugs, send('PUT', '/me/bar', { ingredients: slugs }, language))
     },
     [queryClient, send, language],
   )

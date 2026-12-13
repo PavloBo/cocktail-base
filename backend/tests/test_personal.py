@@ -20,9 +20,11 @@ from tests.factories import make_cocktail, make_ingredient
 from tests.test_auth import API, PASSWORD, csrf, login, post
 from tests.test_me import signed_in
 
+ALC = {"include_alcoholic": True}
 
-def put(client: TestClient, path: str, json: dict | None = None):  # type: ignore[no-untyped-def]
-    return client.put(API + path, json=json, headers=csrf(client))
+
+def put(client: TestClient, path: str, json: dict | None = None, params: dict | None = None):  # type: ignore[no-untyped-def]
+    return client.put(API + path, json=json, params=params, headers=csrf(client))
 
 
 def delete(client: TestClient, path: str):  # type: ignore[no-untyped-def]
@@ -118,8 +120,10 @@ def test_favorites(db_client: TestClient, db: Session, private_catalog: PrivateC
     assert put(db_client, "/me/favorites/virgin-mojito").status_code == 204
     assert put(db_client, "/me/favorites/lemonade").status_code == 204
     assert put(db_client, "/me/favorites/lemonade").status_code == 204
-    assert put(db_client, "/me/favorites/public-daiquiri").status_code == 204
-    assert put(db_client, "/me/favorites/secret-daiquiri").status_code == 404
+    # Алкогольный — только с 18+, как и его карточка.
+    assert put(db_client, "/me/favorites/public-daiquiri").status_code == 451
+    assert put(db_client, "/me/favorites/public-daiquiri", params=ALC).status_code == 204
+    assert put(db_client, "/me/favorites/secret-daiquiri", params=ALC).status_code == 404
     assert put(db_client, "/me/favorites/ghost").status_code == 404
 
     page = db_client.get(API + "/me/favorites").json()
@@ -150,8 +154,9 @@ def test_owner_sees_own_private_cocktail(
     owner.email_verified_at = owner.created_at
     db.flush()
     login(db_client, owner.email)
-    assert put(db_client, "/me/favorites/secret-daiquiri").status_code == 204
-    assert db_client.get(API + "/me/cocktails/secret-daiquiri").json()["favorite"] is True
+    assert put(db_client, "/me/favorites/secret-daiquiri", params=ALC).status_code == 204
+    state = db_client.get(API + "/me/cocktails/secret-daiquiri", params=ALC).json()
+    assert state["favorite"] is True
 
 
 # --- Оценки и заметки ---------------------------------------------------------
@@ -203,8 +208,8 @@ def test_rating_validation(
     ):
         assert put(db_client, "/me/ratings/lemonade", body).status_code == 422, body
     assert put(db_client, "/me/ratings/lemonade", {"note": "x" * 2000}).status_code == 200
-    assert put(db_client, "/me/ratings/secret-daiquiri", {"rating": 3}).status_code == 404
-    assert db_client.get(API + "/me/cocktails/secret-daiquiri").status_code == 404
+    assert put(db_client, "/me/ratings/secret-daiquiri", {"rating": 3}, ALC).status_code == 404
+    assert db_client.get(API + "/me/cocktails/secret-daiquiri", params=ALC).status_code == 404
 
 
 def test_ratings_are_private(db_client: TestClient, db: Session) -> None:
@@ -289,7 +294,7 @@ def test_shopping_list_adds_what_is_missing(db_client: TestClient, db: Session) 
         ("rum", ["mojito"]),
         ("mint", ["mojito", "mint-tea"]),
     ]
-    state = db_client.get(API + "/me/cocktails/mojito").json()
+    state = db_client.get(API + "/me/cocktails/mojito", params=alc).json()
     assert state["shopping"] == ["mint", "rum"]
 
     # Без 18+ алкогольная позиция скрыта и посчитана, мохито в «для чего» не виден.
@@ -393,3 +398,77 @@ def test_account_delete_removes_personal_data(db_client: TestClient, db: Session
     assert response.status_code == 204
     for model in (UserBarItem, Favorite, RatingNote, ShoppingListItem):
         assert db.scalars(select(model)).all() == [], model
+
+
+# --- Ревью этапа 8 ------------------------------------------------------------
+
+
+def test_control_characters_are_rejected(db_client: TestClient, db: Session) -> None:
+    signed_in(db_client, db)
+    make_cocktail(db, "lemonade", [make_ingredient(db, "lemon")])
+    # NUL PostgreSQL в text не принимает — раньше это был 500.
+    for note in ("a\x00b", "bell\x07"):
+        assert put(db_client, "/me/ratings/lemonade", {"note": note}).status_code == 422
+    ok = put(db_client, "/me/ratings/lemonade", {"note": "строка 1\nстрока 2\tтаб"})
+    assert ok.json()["note"] == "строка 1\nстрока 2\tтаб"
+    for name in ("An\x00na", "Anna\nAdmin"):
+        response = db_client.patch(
+            API + "/me", json={"display_name": name}, headers=csrf(db_client)
+        )
+        assert response.status_code == 422, name
+
+
+def test_personal_age_gate(
+    db_client: TestClient, db: Session, private_catalog: PrivateCatalog
+) -> None:
+    signed_in(db_client, db)
+    for request in (
+        lambda: db_client.get(API + "/me/cocktails/public-daiquiri"),
+        lambda: put(db_client, "/me/favorites/public-daiquiri"),
+        lambda: put(db_client, "/me/ratings/public-daiquiri", {"rating": 5}),
+    ):
+        response = request()
+        assert (response.status_code, response.json().get("age_gate")) == (451, True)
+    put(db_client, "/me/favorites/public-daiquiri", params=ALC)
+    put(db_client, "/me/ratings/public-daiquiri", {"rating": 5}, ALC)
+    # Убрать можно и без 18+.
+    assert delete(db_client, "/me/favorites/public-daiquiri").status_code == 204
+    assert delete(db_client, "/me/ratings/public-daiquiri").status_code == 204
+    assert put(db_client, "/me/ratings/public-daiquiri", {"rating": None}).status_code == 200
+    assert db.scalars(select(Favorite)).all() == []
+    assert db.scalars(select(RatingNote)).all() == []
+    # Бар — свой набор пользователя: алкогольный ингредиент добавляется и без 18+.
+    assert put(db_client, "/me/bar/public-rum").status_code == 200
+
+
+def test_shopping_skips_alcoholic_without_age_gate(db_client: TestClient, db: Session) -> None:
+    signed_in(db_client, db)
+    bitters = make_ingredient(db, "bitters", is_alcoholic=True)
+    tonic = make_ingredient(db, "tonic")
+    cocktail = make_cocktail(db, "bitter-tonic", [bitters, tonic])
+    cocktail.is_alcoholic_override = False
+    db.flush()
+    db.expire_all()
+    added = post(db_client, "/me/shopping-list", {"cocktails": ["bitter-tonic"]}).json()
+    # Без 18+ биттер в список не попадает: там он всё равно был бы скрыт.
+    assert (added["added"], added["hidden_alcoholic"]) == (["tonic"], 0)
+    with_gate = db_client.post(
+        API + "/me/shopping-list",
+        params=ALC,
+        json={"cocktails": ["bitter-tonic"]},
+        headers=csrf(db_client),
+    )
+    assert with_gate.json()["added"] == ["bitters"]
+
+
+def test_bought_when_already_in_bar(db_client: TestClient, db: Session) -> None:
+    signed_in(db_client, db)
+    _shopping_catalog(db)
+    for n in range(99):
+        make_ingredient(db, f"item-{n}")
+    post(db_client, "/me/shopping-list", {"cocktails": ["mint-tea"]})
+    put(db_client, "/me/bar", {"ingredients": ["mint", *(f"item-{n}" for n in range(99))]})
+    # Бар полон, но мята уже в нём — «куплено» проходит, позиция уходит из списка.
+    assert post(db_client, "/me/shopping-list/mint/bought").status_code == 204
+    assert db_client.get(API + "/me/shopping-list").json()["items"] == []
+    assert put(db_client, "/me/bar/mint").status_code == 200
