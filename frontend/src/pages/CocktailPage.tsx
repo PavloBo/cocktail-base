@@ -100,6 +100,19 @@ function CocktailView({ cocktail }: { cocktail: CocktailDetail }) {
               ))}
             </ul>
           )}
+          {cocktail.recipe_id && (
+            <p className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+              <span className="rounded-full border border-accent/50 px-3 py-0.5 text-accent">
+                {t('recipes.mine')}
+              </span>
+              <Link
+                to={localePath(language, `/my-recipes/${cocktail.recipe_id}/edit`)}
+                className="link"
+              >
+                {t('recipes.editRecipe')}
+              </Link>
+            </p>
+          )}
           <div className="mt-4 empty:hidden">
             <FavoriteButton slug={cocktail.slug} />
           </div>

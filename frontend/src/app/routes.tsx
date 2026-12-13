@@ -29,6 +29,12 @@ const shoppingListPage = async () => ({
 const myRecipesPage = async () => ({
   Component: (await import('../recipes/MyRecipesPage')).MyRecipesPage,
 })
+const newRecipePage = async () => ({
+  Component: (await import('../recipes/RecipeFormPage')).NewRecipePage,
+})
+const editRecipePage = async () => ({
+  Component: (await import('../recipes/RecipeFormPage')).EditRecipePage,
+})
 const ingredientPage = async () => ({
   Component: (await import('../pages/IngredientPage')).IngredientPage,
 })
@@ -49,6 +55,8 @@ export const routes: RouteObject[] = [
       { path: 'favorites', lazy: favoritesPage },
       { path: 'shopping-list', lazy: shoppingListPage },
       { path: 'my-recipes', lazy: myRecipesPage },
+      { path: 'my-recipes/new', lazy: newRecipePage },
+      { path: 'my-recipes/:id/edit', lazy: editRecipePage },
       { path: 'login', lazy: account('LoginPage') },
       { path: 'register', lazy: account('RegisterPage') },
       { path: 'reset-password', lazy: account('ResetPasswordPage') },

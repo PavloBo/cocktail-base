@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
-import type { CocktailDetail, IngredientDetail } from '../api/types'
+import type { CocktailDetail, IngredientDetail, IngredientRef } from '../api/types'
+import type { OwnIngredient, Recipe, RecipeInput } from '../recipes/api'
 import type { Profile } from '../auth/session'
 
 // Подмена API каталога для тестов: маленький набор данных и маршрутизация по пути.
@@ -147,6 +148,119 @@ export function mockCatalogApi({
     favorites: new Set<string>(),
     ratings: new Map<string, { rating: number | null; note: string | null }>(),
     shopping: new Map<string, string[]>(),
+    recipes: new Map<number, Recipe>(),
+    ownIngredients: [] as OwnIngredient[],
+  }
+  let nextId = 1
+  const slugOf = (name: string) =>
+    `${
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'item'
+    }--u1`
+  const knownIngredients = (): IngredientRef[] => [lime, rum, ...store.ownIngredients]
+  const recipeDetail = (recipe: Recipe): CocktailDetail => ({
+    ...named(recipe.slug, recipe.name),
+    is_alcoholic: recipe.is_alcoholic,
+    image_url: null,
+    is_private: true,
+    abv_estimate: null,
+    glass: recipe.glass ? named(recipe.glass, recipe.glass) : null,
+    method: recipe.method ? named(recipe.method, recipe.method) : null,
+    difficulty: recipe.difficulty,
+    popularity: 0,
+    tags: [],
+    description: recipe.description,
+    instructions: recipe.instructions,
+    content_is_fallback: false,
+    recipe_id: recipe.id,
+    ingredients: recipe.ingredients.map((line) => ({
+      ...line,
+      amount_text: null,
+      substitutes: [],
+    })),
+  })
+  // Свои рецепты и ингредиенты (этап 9).
+  const recipesApi = (path: string, method: string, body: Record<string, unknown>) => {
+    if (path === '/me/recipes' && method === 'GET') {
+      const items = [...store.recipes.values()].reverse().map((recipe) => ({
+        ...recipeDetail(recipe),
+        id: recipe.id,
+      }))
+      return json({ items, hidden_alcoholic: 0 })
+    }
+    const save = (id: number, input: RecipeInput, slug: string) => {
+      const refs = knownIngredients()
+      const lines = input.ingredients.map((line) => ({
+        ...line,
+        ingredient: refs.find((ref) => ref.slug === line.ingredient)!,
+      }))
+      if (lines.some((line) => !line.ingredient))
+        return json({ detail: { code: 'unknown_ingredient', values: [] } }, 422)
+      const recipe: Recipe = {
+        ...input,
+        id,
+        slug,
+        is_alcoholic: lines.some((line) => line.ingredient.is_alcoholic),
+        ingredients: lines,
+      }
+      store.recipes.set(id, recipe)
+      return json(recipe, id === nextId - 1 ? 201 : 200)
+    }
+    if (path === '/me/recipes' && method === 'POST') {
+      const id = nextId++
+      return save(id, body as unknown as RecipeInput, slugOf(String(body.name)))
+    }
+    const one = path.match(/^\/me\/recipes\/(\d+)$/)
+    if (one) {
+      const recipe = store.recipes.get(Number(one[1]))
+      if (!recipe) return json({ detail: 'not_found' }, 404)
+      if (method === 'GET') return json(recipe)
+      if (method === 'PUT') return save(recipe.id, body as unknown as RecipeInput, recipe.slug)
+      if (method === 'DELETE') {
+        store.recipes.delete(recipe.id)
+        return new Response(null, { status: 204 })
+      }
+    }
+    if (path === '/me/ingredients' && method === 'GET')
+      return json(
+        store.ownIngredients.map((item) => ({
+          ...item,
+          recipe_count: [...store.recipes.values()].filter((recipe) =>
+            recipe.ingredients.some((line) => line.ingredient.slug === item.slug),
+          ).length,
+        })),
+      )
+    if (path === '/me/ingredients' && method === 'POST') {
+      const ingredient: OwnIngredient = {
+        ...named(slugOf(String(body.name)), String(body.name)),
+        id: nextId++,
+        locale: body.locale as OwnIngredient['locale'],
+        is_alcoholic: Boolean(body.is_alcoholic),
+        is_basic: false,
+        image_url: null,
+        is_private: true,
+        abv: (body.abv as number | null) ?? null,
+        category: null,
+        recipe_count: 0,
+      }
+      store.ownIngredients.push(ingredient)
+      return json(ingredient, 201)
+    }
+    const ownIngredient = path.match(/^\/me\/ingredients\/(\d+)$/)
+    if (ownIngredient && method === 'DELETE') {
+      const id = Number(ownIngredient[1])
+      const target = store.ownIngredients.find((item) => item.id === id)
+      if (!target) return json({ detail: 'not_found' }, 404)
+      const used = [...store.recipes.values()].some((recipe) =>
+        recipe.ingredients.some((line) => line.ingredient.slug === target.slug),
+      )
+      if (used) return json({ detail: 'ingredient_in_use' }, 409)
+      store.ownIngredients = store.ownIngredients.filter((item) => item.id !== id)
+      return new Response(null, { status: 204 })
+    }
+    return undefined
   }
   const personalApi = (
     path: string,
@@ -310,7 +424,7 @@ export function mockCatalogApi({
         current = { ...current, age_confirmed: true }
         return json(current)
       }
-      const personal = personalApi(path, method, body)
+      const personal = personalApi(path, method, body) ?? recipesApi(path, method, body)
       if (personal) return personal
       if (path === '/me') return json(current)
     }
@@ -339,6 +453,10 @@ export function mockCatalogApi({
       })
     }
     if (path === '/cocktails/random') return json(VIRGIN)
+    const ownRecipe = current
+      ? [...store.recipes.values()].find((recipe) => `/cocktails/${recipe.slug}` === path)
+      : undefined
+    if (ownRecipe) return json(recipeDetail(ownRecipe))
     if (path === '/cocktails/mojito') return include ? json(MOJITO) : gate()
     if (path === '/cocktails/virgin-mojito') return json(VIRGIN)
     if (path === '/ingredients/lime') return json(LIME_DETAIL)
@@ -347,8 +465,13 @@ export function mockCatalogApi({
     if (path === '/ingredients') {
       const wanted = url.searchParams.getAll('slug')
       const page = Number(url.searchParams.get('page') ?? 1)
-      const all = [LIME_DETAIL, ...(include ? [{ ...LIME_DETAIL, ...rum }] : [])]
-      const items = wanted.length ? all.filter((i) => wanted.includes(i.slug)) : all
+      const q = (url.searchParams.get('q') ?? '').toLowerCase()
+      const own = current
+        ? store.ownIngredients.map((item) => ({ ...LIME_DETAIL, ...item, cocktail_count: 0 }))
+        : []
+      const all = [LIME_DETAIL, ...(include ? [{ ...LIME_DETAIL, ...rum }] : []), ...own]
+      const found = q ? all.filter((i) => i.name.toLowerCase().includes(q)) : all
+      const items = wanted.length ? found.filter((i) => wanted.includes(i.slug)) : found
       return json({ items: page > 1 ? [] : items, total: items.length, page, page_size: 48 })
     }
     if (path === '/match' && init?.method === 'POST') {

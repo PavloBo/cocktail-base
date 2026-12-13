@@ -187,14 +187,17 @@ function OwnIngredientRow({ ingredient }: { ingredient: OwnIngredient }) {
   const language = useLanguage()
   const actions = useRecipeActions()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // Ошибка помнит, при скольких рецептах случилась: убрали ингредиент из
+  // рецептов — устаревшее «используется» больше не показываем.
+  const [failure, setFailure] = useState<{ code: string; count: number } | null>(null)
+  const error = failure?.count === ingredient.recipe_count ? failure.code : null
   const remove = async () => {
     setBusy(true)
-    setError(null)
+    setFailure(null)
     try {
       await actions.deleteIngredient(ingredient.id)
     } catch (caught) {
-      setError(recipeErrorCode(caught))
+      setFailure({ code: recipeErrorCode(caught), count: ingredient.recipe_count })
       setBusy(false)
     }
   }
