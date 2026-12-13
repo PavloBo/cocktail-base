@@ -19,7 +19,7 @@ export type AnalyticsEvent =
   | { type: 'bar_add'; ingredient: string }
   | { type: 'match'; ingredients: number; found: number }
   | { type: 'age_gate'; action: 'shown' | 'confirmed' | 'declined' }
-  | { type: 'signup' | 'login'; method: 'email' | 'google' }
+// Регистрации и входы пишет сервер: от браузера он их не принимает.
 
 export type FilterName =
   'q' | 'alcoholic' | 'strength' | 'tag' | 'glass' | 'method' | 'difficulty' | 'ingredient' | 'sort'
@@ -36,9 +36,19 @@ function currentLanguage(): Language | undefined {
   return lang === 'ru' || lang === 'uk' || lang === 'en' ? lang : undefined
 }
 
+let paused = false
+
+/**
+ * Не слать события (вошёл администратор). Сервер админов тоже не пишет, но узнаёт
+ * их по access-cookie, которая живёт 15 минут, — после перерыва их отсекает фронтенд.
+ */
+export function pauseTracking(value: boolean): void {
+  paused = value
+}
+
 /** Отправить событие. Ошибки и отказ браузера молча игнорируются: статистика не важнее страницы. */
 export function track(event: AnalyticsEvent): void {
-  if (typeof navigator.sendBeacon !== 'function' || optedOut()) return
+  if (paused || typeof navigator.sendBeacon !== 'function' || optedOut()) return
   const body = JSON.stringify({ ...event, locale: currentLanguage() })
   try {
     navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }))

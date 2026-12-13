@@ -689,7 +689,8 @@
           "google": "Google"
         }
       },
-      "max": "max {{value}}"
+      "max": "max {{value}}",
+      "day": "Day"
     }
   }
 }

@@ -23,6 +23,9 @@ interface Props {
   onChange: (next: { group?: number; page?: number }, options?: { replace?: boolean }) => void
 }
 
+/** Последний посчитанный состав бара — на уровне модуля: возврат на страницу бара не новый подбор. */
+let lastMatch: string | null = null
+
 /** Результаты подбора: группы «можно приготовить» / «не хватает 1» / «не хватает 2». */
 export function MatchResults({ group, page, onChange }: Props) {
   const { t } = useTranslation()
@@ -30,15 +33,14 @@ export function MatchResults({ group, page, onChange }: Props) {
   const match = useMatch(bar.slugs, { missing: group, page, pageSize: PAGE_SIZE })
   const counts = match.data?.counts ?? [0, 0, 0]
   // Статистика подбора: один раз на новый состав бара, когда ответ пришёл.
-  const tracked = useRef<string | null>(null)
   const barKey = [...bar.slugs].sort().join(',')
   const found =
     match.data && !match.isPlaceholderData
       ? match.data.counts.reduce((sum, count) => sum + count, 0)
       : null
   useEffect(() => {
-    if (found === null || !barKey || tracked.current === barKey) return
-    tracked.current = barKey
+    if (found === null || !barKey || lastMatch === barKey) return
+    lastMatch = barKey
     track({ type: 'match', ingredients: barKey.split(',').length, found })
   }, [found, barKey])
   const heading = useRef<HTMLHeadingElement>(null)

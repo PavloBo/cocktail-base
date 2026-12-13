@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 
 BOT = re.compile(
-    r"bot\b|bot/|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|"
+    r"(?<!cu)bot\b|bot/|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|"
     r"curl/|wget/|python-|httpx|aiohttp|axios/|go-http|java/|okhttp|libwww|monitor|"
     r"pingdom|uptime|scrapy|phantomjs|selenium|puppeteer|playwright",
     re.IGNORECASE,
@@ -23,6 +23,7 @@ BROWSERS = (
     ("Safari", re.compile(r"Safari/")),
 )
 SYSTEMS = (
+    ("Windows Phone", re.compile(r"Windows Phone")),
     ("Windows", re.compile(r"Windows")),
     ("iOS", re.compile(r"iPhone|iPad|iPod")),
     ("Android", re.compile(r"Android")),

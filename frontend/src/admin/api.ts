@@ -202,12 +202,12 @@ function useOptions() {
   return { language, viewer: user?.id ?? null }
 }
 
-function useAdminQuery<T>(name: string, path: string, params: QueryParams = {}) {
+function useAdminQuery<T>(name: string, path: string, params: QueryParams = {}, enabled = true) {
   const options = useOptions()
   return useQuery({
     queryKey: ['admin', name, path, params, options.language, options.viewer],
     queryFn: ({ signal }) => apiGet<T>(path, { ...options, params, signal }),
-    enabled: options.viewer != null,
+    enabled: enabled && options.viewer != null,
     placeholderData: keepPreviousData,
   })
 }
@@ -312,8 +312,9 @@ export interface AnalyticsReport {
 }
 
 /** Отчёт статистики за период (даты YYYY-MM-DD по UTC, обе включительно). */
-export function useAnalytics(from: string, to: string) {
-  return useAdminQuery<AnalyticsReport>('analytics', '/admin/analytics', { from, to })
+/** Отчёт за период; неверный период не запрашивается. */
+export function useAnalytics(from: string, to: string, enabled: boolean) {
+  return useAdminQuery<AnalyticsReport>('analytics', '/admin/analytics', { from, to }, enabled)
 }
 
 export function useAdminUsers(q: string, page: number) {

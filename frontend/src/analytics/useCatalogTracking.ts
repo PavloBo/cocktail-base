@@ -14,8 +14,12 @@ const PARAM_TO_FILTER: Record<string, FilterName> = {
   sort: 'sort',
 }
 
+/** Поиск считается, когда посетитель перестал печатать: недонабранные слова — не запросы. */
+export const SEARCH_SETTLE_MS = 1500
+
 /**
- * Статистика каталога: поиск (запрос и число результатов — когда ответ пришёл) и
+ * Статистика каталога: поиск (запрос и число результатов — когда ответ пришёл и
+ * запрос простоял {@link SEARCH_SETTLE_MS}) и
  * применённые фильтры (только их названия, без значений). Каждое — один раз на
  * новое состояние: перелистывание страниц и повторные рендеры не считаются.
  */
@@ -25,9 +29,16 @@ export function useCatalogTracking(filters: CatalogFilters, total: number | unde
   const query = filters.q.trim()
 
   useEffect(() => {
-    if (!query || total === undefined || lastSearch.current === query) return
-    lastSearch.current = query
-    track({ type: 'search', query, results: total })
+    if (!query) {
+      lastSearch.current = null // очистили поиск — тот же запрос потом снова считается
+      return
+    }
+    if (total === undefined || lastSearch.current === query) return
+    const timer = window.setTimeout(() => {
+      lastSearch.current = query
+      track({ type: 'search', query, results: total })
+    }, SEARCH_SETTLE_MS)
+    return () => window.clearTimeout(timer)
   }, [query, total])
 
   const params = filtersToSearchParams({ ...filters, q: '', page: 1 })

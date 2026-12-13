@@ -27,7 +27,7 @@ export function AnalyticsPage() {
   const [custom, setCustom] = useState({ from: utcDay(-29), to: utcDay() })
   const range = preset === 'custom' ? custom : { from: utcDay(1 - preset), to: utcDay() }
   const valid = Boolean(range.from && range.to && range.from <= range.to)
-  const report = useAnalytics(valid ? range.from : '', valid ? range.to : '')
+  const report = useAnalytics(range.from, range.to, valid)
   const ids = { from: useId(), to: useId() }
   const number = new Intl.NumberFormat(i18n.language)
 
@@ -100,9 +100,9 @@ export function AnalyticsPage() {
           {t('admin.analytics.badPeriod')}
         </p>
       )}
-      <AdminError error={report.error} />
+      {valid && <AdminError error={report.error} />}
       {report.isPending && valid && <p className="text-muted">{t('common.loading')}</p>}
-      {report.data && <Report report={report.data} format={number.format} />}
+      {valid && report.data && <Report report={report.data} format={number.format} />}
     </section>
   )
 }
@@ -219,7 +219,8 @@ const CHART = { width: 600, height: 160, top: 8, bottom: 20 }
 
 /**
  * Столбики по дням для одной величины (два графика рядом, а не две оси на одном).
- * Подсказка по наведению и фокусу; та же таблица — под спойлером для чтения с экрана.
+ * Подсказка — по наведению мыши; с клавиатуры и для чтения с экрана — та же таблица
+ * под спойлером.
  */
 function DailyBars({
   title,
@@ -248,7 +249,7 @@ function DailyBars({
     <figure className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4">
       <figcaption className="flex items-baseline justify-between gap-2 text-sm font-semibold">
         {title}
-        <span className="text-xs font-normal text-muted tabular-nums" aria-live="polite">
+        <span className="text-xs font-normal text-muted tabular-nums">
           {current
             ? `${dayLabel(current.day)}: ${format(current.value)}`
             : t('admin.analytics.max', { value: format(max) })}
@@ -311,6 +312,12 @@ function DailyBars({
       <details className="text-sm">
         <summary className="cursor-pointer text-muted">{t('admin.analytics.table')}</summary>
         <table className="mt-2 w-full text-left">
+          <thead className="sr-only">
+            <tr>
+              <th scope="col">{t('admin.analytics.day')}</th>
+              <th scope="col">{title}</th>
+            </tr>
+          </thead>
           <tbody>
             {days.map((day) => (
               <tr key={day.day} className="border-t border-border">

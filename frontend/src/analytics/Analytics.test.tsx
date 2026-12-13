@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgeGated } from '../age-gate/AgeGated'
 import { AgeGateProvider } from '../age-gate/AgeGateProvider'
 import { mockCatalogApi, renderApp } from '../test/render'
-import { track } from './track'
+import { STORAGE_KEYS } from '../lib/storage'
+import { pauseTracking, track } from './track'
 
 type Sent = Record<string, unknown>
 let sent: Promise<Sent>[] = []
@@ -89,8 +90,10 @@ describe('статистика', () => {
     await waitFor(async () =>
       expect(await ofType('filter')).toEqual([{ type: 'filter', filters: ['tag'], locale: 'ru' }]),
     )
+    // Недонабранный запрос сменился раньше, чем посетитель остановился, — не считается.
+    await router.navigate('/ru/cocktails?tag=sour&q=moj')
     await router.navigate('/ru/cocktails?tag=sour&q=mojito')
-    await waitFor(async () => expect(await ofType('search')).toHaveLength(1))
+    await waitFor(async () => expect(await ofType('search')).toHaveLength(1), { timeout: 4000 })
     const [search] = await ofType('search')
     expect(search).toMatchObject({ type: 'search', query: 'mojito' })
     expect(typeof search.results).toBe('number')
@@ -98,6 +101,28 @@ describe('статистика', () => {
     await router.navigate('/ru/cocktails?tag=sour&q=mojito&page=2')
     expect(await ofType('search')).toHaveLength(1)
     expect(await ofType('filter')).toHaveLength(1)
+  })
+
+  it('пока вошёл администратор, события не уходят', async () => {
+    pauseTracking(true)
+    track({ type: 'bar_add', ingredient: 'lime' })
+    pauseTracking(false)
+    track({ type: 'bar_add', ingredient: 'mint' })
+    expect((await events()).map((event) => event.ingredient)).toEqual(['mint'])
+  })
+
+  it('бар: добавление — событие, удаление — нет; подбор — один раз на состав', async () => {
+    const user = userEvent.setup()
+    mockCatalogApi()
+    localStorage.removeItem(STORAGE_KEYS.bar)
+    renderApp('/ru/bar')
+    await user.click(await screen.findByRole('button', { name: 'Лайм', pressed: false }))
+    await user.click(await screen.findByRole('button', { name: 'Лайм', pressed: true }))
+    await user.click(await screen.findByRole('button', { name: 'Лайм', pressed: false }))
+    expect((await ofType('bar_add')).map((event) => event.ingredient)).toEqual(['lime', 'lime'])
+    await waitFor(async () => expect(await ofType('match')).toHaveLength(1))
+    // Тот же состав (лайм убрали и вернули) — подбор уже посчитан.
+    expect((await ofType('match'))[0]).toMatchObject({ type: 'match', ingredients: 1 })
   })
 
   it('воронка гейта 18+: показ и ответ', async () => {

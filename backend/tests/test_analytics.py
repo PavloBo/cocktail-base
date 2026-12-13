@@ -21,9 +21,14 @@ from app.services.analytics import (
     salt_for,
     visitor_hash,
 )
-from tests.factories import make_cocktail, make_ingredient
+from tests.factories import make_cocktail, make_ingredient, make_user
 from tests.test_admin import as_admin
-from tests.test_auth import API
+from tests.test_auth import (
+    API,
+    google,  # noqa: F401 — фикстура
+    google_flow,
+    profile_of,
+)
 from tests.test_me import signed_in
 
 CHROME = (
@@ -57,6 +62,7 @@ def add(
 
 
 def test_pageview_is_recorded_without_ip_or_user(db_client: TestClient, db: Session) -> None:
+    make_cocktail(db, "mojito", [make_ingredient(db, "mint")])
     response = send(
         db_client,
         {
@@ -81,9 +87,12 @@ def test_pageview_is_recorded_without_ip_or_user(db_client: TestClient, db: Sess
 
 
 def test_visitor_hash_changes_with_the_day(db: Session) -> None:
-    first, second = salt_for(db, TODAY), salt_for(db, TODAY + timedelta(days=1))
-    assert first != second
+    first = salt_for(db, TODAY)
     assert salt_for(db, TODAY) == first  # одна соль на сутки
+    second = salt_for(db, TODAY + timedelta(days=1))
+    assert first != second
+    # Новая соль сразу удаляет прежнюю — даже без ночной задачи.
+    assert list(db.scalars(select(AnalyticsSalt.day))) == [TODAY + timedelta(days=1)]
     ip, ua = "203.0.113.7", CHROME
     assert visitor_hash(first, ip, ua) != visitor_hash(second, ip, ua)
     assert visitor_hash(first, ip, ua) == visitor_hash(first, ip, ua)
@@ -147,10 +156,19 @@ def test_unknown_types_and_fields_are_rejected(
 
 
 def test_events_are_rate_limited(db_client: TestClient, db: Session) -> None:
-    for _ in range(120):
-        assert send(db_client, {"type": "pageview", "path": "/en"}).status_code == 202
+    for index in range(120):
+        event = {"type": "search", "query": f"q{index}", "results": 1}
+        assert send(db_client, event).status_code == 202
     assert send(db_client, {"type": "pageview", "path": "/en"}).status_code == 429
     assert len(events(db)) == 120
+
+
+def test_one_page_is_counted_at_most_ten_times_an_hour(db_client: TestClient, db: Session) -> None:
+    for _ in range(15):
+        assert send(db_client, {"type": "pageview", "path": "/en/about"}).status_code == 202
+    send(db_client, {"type": "pageview", "path": "/en/bar"})
+    assert [row.path for row in events(db)].count("/about") == 10
+    assert events(db)[-1].path == "/bar"
 
 
 def test_events_need_no_csrf_token(db_client: TestClient, db: Session) -> None:
@@ -195,9 +213,11 @@ def test_normalize_page(raw: str, expected: tuple[str, str, str | None]) -> None
 
 
 def test_referrer_host_and_queries() -> None:
-    assert referrer_host("https://news.example.org/a?b=c", "drink.example") == "news.example.org"
-    assert referrer_host("https://drink.example/en/bar", "drink.example:443") is None
-    assert referrer_host("not a url", None) is None
+    own = ("drink.example", "backend:8000")
+    assert referrer_host("https://news.example.org/a?b=c", own) == "news.example.org"
+    # Свой домен берётся из frontend_url: за прокси Host может быть адресом бэкенда.
+    assert referrer_host("https://www.drink.example/en/bar", own) is None
+    assert referrer_host("not a url", (None,)) is None
     assert clean_query("  МОХИТО ") == "мохито"
     assert clean_query("call 0671234567") is None
 
@@ -389,4 +409,133 @@ def test_signup_and_login_are_counted_by_the_server(db_client: TestClient, db: S
     assert [(row.type, row.props) for row in events(db)] == [
         ("signup", {"method": "email"}),
         ("login", {"method": "email"}),
+    ]
+
+
+# --- Исправления по ревью ---------------------------------------------------------
+
+
+def test_events_keep_only_the_hour(db_client: TestClient, db: Session) -> None:
+    """Время события нельзя сопоставить с записями аккаунта до секунды."""
+    send(db_client, {"type": "age_gate", "action": "shown"})
+    (row,) = events(db)
+    assert (row.occurred_at.minute, row.occurred_at.second, row.occurred_at.microsecond) == (
+        0,
+        0,
+        0,
+    )
+
+
+def test_auth_events_do_not_lead_to_the_visitor(db_client: TestClient, db: Session) -> None:
+    signed_in(db_client, db)  # пишет событие входа
+    db_client.cookies.clear()
+    send(db_client, {"type": "age_gate", "action": "shown"})
+    login, gate = events(db)
+    assert login.type == "login" and gate.type == "age_gate"
+    assert login.visitor_hash != gate.visitor_hash
+    # Вход не добавляет посетителя: в отчёте один посетитель (гейт), а не два.
+    report = build_report(db, login.occurred_at.date(), login.occurred_at.date())
+    assert report.visitors == 1
+    assert {row.value: row.count for row in report.logins} == {"email": 1}
+
+
+def test_unknown_cocktail_pages_are_not_ranked(db_client: TestClient, db: Session) -> None:
+    owner = signed_in(db_client, db, "owner@example.com")
+    make_cocktail(db, "mine--owner", [make_ingredient(db, "ice")], owner=owner)
+    db_client.cookies.clear()
+    make_ingredient(db, "lime")
+    send(db_client, {"type": "pageview", "path": "/en/cocktails/no-such-drink"})
+    send(db_client, {"type": "pageview", "path": "/en/ingredients/lime"})
+    rows = [
+        (row.path, row.page_type, row.entity_slug) for row in events(db) if row.type == "pageview"
+    ]
+    assert rows == [
+        ("/(not-found)", "not_found", None),
+        ("/ingredients/lime", "ingredient", "lime"),
+    ]
+
+
+def test_utm_with_personal_data_is_dropped(db_client: TestClient, db: Session) -> None:
+    send(db_client, {"type": "pageview", "path": "/en", "utm_campaign": "anna@example.com"})
+    (row,) = events(db)
+    assert row.utm_campaign is None
+
+
+def test_views_count_visitors_per_day_not_reloads(db: Session) -> None:
+    lime = make_ingredient(db, "lime")
+    cocktail = make_cocktail(db, "daiquiri", [lime])
+    private = make_cocktail(db, "daiquiri--anna", [lime], owner=make_user(db))
+    for _ in range(50):  # один посетитель обновляет страницу
+        add(
+            db,
+            TODAY - timedelta(days=1),
+            visitor="a",
+            path="/cocktails/daiquiri",
+            page_type="cocktail",
+            entity_slug="daiquiri",
+        )
+    add(
+        db,
+        TODAY - timedelta(days=2),
+        visitor="a",
+        path="/cocktails/daiquiri",
+        page_type="cocktail",
+        entity_slug="daiquiri",
+    )
+    add(
+        db,
+        TODAY - timedelta(days=1),
+        visitor="b",
+        path="/cocktails/daiquiri--anna",
+        page_type="cocktail",
+        entity_slug="daiquiri--anna",
+    )
+    rollup(db, today=TODAY)
+    db.expire_all()
+    assert cocktail.views_30d == 2  # тот же хеш в другой день — другой посетитель
+    assert private.views_30d == 0
+
+
+def test_rollup_only_scans_days_after_the_last_rolled_one(db: Session) -> None:
+    add(db, TODAY - timedelta(days=3), visitor="a", path="/", page_type="home")
+    assert rollup(db, today=TODAY - timedelta(days=1)).days == [TODAY - timedelta(days=3)]
+    add(db, TODAY - timedelta(days=1), visitor="b", path="/", page_type="home")
+    assert rollup(db, today=TODAY).days == [TODAY - timedelta(days=1)]
+
+
+def test_utc_day_boundary(db: Session) -> None:
+    late = datetime.combine(TODAY, datetime.max.time(), UTC).replace(
+        minute=0, second=0, microsecond=0
+    )
+    db.add(
+        AnalyticsEvent(
+            occurred_at=late, type="pageview", visitor_hash="x", path="/", page_type="home"
+        )
+    )
+    db.flush()
+    assert build_report(db, TODAY, TODAY).pageviews == 1
+    assert build_report(db, TODAY + timedelta(days=1), TODAY + timedelta(days=1)).pageviews == 0
+
+
+def test_failed_statistics_do_not_break_login(
+    db_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("database hiccup")
+
+    monkeypatch.setattr(analytics, "record_event", broken)
+    user = signed_in(db_client, db)
+    assert db_client.get(API + "/me").json()["email"] == user.email
+
+
+def test_google_sign_in_counts_signup_then_login(
+    google: TestClient,  # noqa: F811
+    db: Session,
+) -> None:
+    google_flow(google, profile_of())
+    google.cookies.clear()
+    google_flow(google, profile_of())
+    assert [(row.type, row.props) for row in events(db)] == [
+        ("signup", {"method": "google"}),
+        ("login", {"method": "google"}),
     ]

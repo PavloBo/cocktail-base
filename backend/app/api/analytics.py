@@ -3,6 +3,7 @@
 import logging
 from datetime import date, timedelta
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from app.schemas.analytics import (
     AnalyticsReport,
     EventIn,
     LoginEvent,
+    PageviewEvent,
     PublicEventIn,
     SignupEvent,
 )
@@ -24,6 +26,7 @@ router = APIRouter(tags=["analytics"])
 admin_router = APIRouter(prefix="/admin/analytics", tags=["admin"])
 
 EVENTS_PER_MINUTE = 120
+VIEWS_PER_PAGE = 10
 MAX_PERIOD_DAYS = 3 * 366
 logger = logging.getLogger(__name__)
 
@@ -37,12 +40,23 @@ def count_event(
         return
     user_agent = headers.get("user-agent", "")[:512]
     agent = parse_user_agent(user_agent)
+    # Админа с истёкшей access-cookie (refresh-cookie сюда не доходит) отсекает
+    # фронтенд: он знает роль из сессии и не шлёт события администратора.
     if agent.is_bot or (user is not None and user.role == "admin"):
         return
     ip = client_ip(request)
     if rate_limit:
+        limiter = limiter_of(request)
         # Частота — по IP до записи (иначе поток событий успел бы записаться).
-        limiter_of(request).hit(f"events:ip:{ip}", EVENTS_PER_MINUTE, 60)
+        limiter.hit(f"events:ip:{ip}", EVENTS_PER_MINUTE, 60)
+        if isinstance(event, PageviewEvent):
+            # Одна страница с одного адреса — не чаще VIEWS_PER_PAGE в час: лишнее
+            # молча не пишется (накрутка просмотров коктейля).
+            try:
+                limiter.hit(f"events:view:{ip}:{event.path[:200]}", VIEWS_PER_PAGE, 3600)
+            except HTTPException:
+                return
+    settings = request.app.state.settings
     analytics.record_event(
         db,
         event,
@@ -50,7 +64,7 @@ def count_event(
         user_agent=user_agent,
         agent=agent,
         geo=request.app.state.geo,
-        own_host=headers.get("host"),
+        own_hosts=(urlsplit(settings.frontend_url).hostname, headers.get("host")),
     )
 
 

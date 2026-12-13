@@ -5,6 +5,10 @@
 в `analytics_daily`, а отчёт берёт свёрнутые дни из агрегатов и досчитывает
 несвёрнутые (сегодня) по сырым событиям — цифры совпадают при любом способе подсчёта.
 Посетители за период — сумма дневных уникальных: идентификатор живёт сутки.
+
+Чтобы событие нельзя было связать с аккаунтом по времени (вход, регистрация,
+запись бара вошедшего), время хранится с точностью до часа, а регистрации и входы
+пишутся без идентификатора посетителя и в подсчёт посетителей не входят.
 """
 
 import csv
@@ -12,7 +16,9 @@ import hashlib
 import io
 import os
 import re
+import secrets
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -25,7 +31,8 @@ from sqlalchemy.orm import Session
 from app.core.constants import SLUG_PATTERN
 from app.core.geo import CountryLookup
 from app.core.user_agent import Agent
-from app.models import AnalyticsDaily, AnalyticsEvent, AnalyticsSalt, Cocktail
+from app.models import AnalyticsDaily, AnalyticsEvent, AnalyticsSalt, Cocktail, Ingredient
+from app.models.visibility import is_public
 from app.schemas.analytics import (
     AgeGateEvent,
     AnalyticsReport,
@@ -110,18 +117,20 @@ def normalize_page(raw: str) -> Page | None:
     return Page("/(not-found)", "not_found")
 
 
-def referrer_host(referrer: str | None, own_host: str | None) -> str | None:
-    """Только домен внешнего сайта; переходы внутри сайта не источник."""
+def _bare_host(value: str) -> str:
+    return value.split(":")[0].lower().removeprefix("www.")
+
+
+def referrer_host(referrer: str | None, own_hosts: Sequence[str | None]) -> str | None:
+    """Только домен внешнего сайта; переходы внутри сайта (свои домены) — не источник."""
     if not referrer:
         return None
     try:
-        host = (urlsplit(referrer).hostname or "").lower()
+        host = _bare_host(urlsplit(referrer).hostname or "")
     except ValueError:
         return None
-    if host.startswith("www."):
-        host = host[4:]
-    own = (own_host or "").split(":")[0].lower().removeprefix("www.")
-    if not host or host == own or host in ("localhost", "127.0.0.1"):
+    own = {_bare_host(value) for value in own_hosts if value}
+    if not host or host in own or host in ("localhost", "127.0.0.1"):
         return None
     return host[:100]
 
@@ -135,8 +144,8 @@ def clean_query(query: str) -> str | None:
 
 
 def _utm(value: str | None) -> str | None:
-    value = (value or "").strip().lower()[:100]
-    return value or None
+    """Метка кампании — как запрос: похожее на email или телефон не пишем."""
+    return clean_query(value) if value else None
 
 
 # --- Запись ---------------------------------------------------------------------
@@ -146,12 +155,22 @@ def today_utc() -> date:
     return datetime.now(UTC).date()
 
 
+def event_time() -> datetime:
+    """Текущий час (UTC): точнее время события не хранится."""
+    return datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+
+
 def salt_for(db: Session, day: date) -> bytes:
-    db.execute(
+    """Соль дня. Новая соль сразу удаляет прежние: без них вчерашний хеш не вернуть
+    к IP, даже если ночная задача не запускается."""
+    created = db.execute(
         insert(AnalyticsSalt)
         .values(day=day, salt=os.urandom(32))
         .on_conflict_do_nothing(index_elements=["day"])
-    )
+        .returning(AnalyticsSalt.day)
+    ).first()
+    if created is not None:
+        db.execute(delete(AnalyticsSalt).where(AnalyticsSalt.day < day))
     salt = db.scalar(select(AnalyticsSalt.salt).where(AnalyticsSalt.day == day))
     assert salt is not None
     return salt
@@ -168,10 +187,12 @@ def build_event(
     visitor: str,
     agent: Agent,
     country: str | None,
-    own_host: str | None,
+    own_hosts: Sequence[str | None],
+    occurred_at: datetime,
 ) -> AnalyticsEvent | None:
     """Строка для записи; None — событие не пишется (например, страница админки)."""
     row = AnalyticsEvent(
+        occurred_at=occurred_at,
         type=event.type,
         visitor_hash=visitor,
         locale=event.locale,
@@ -187,7 +208,7 @@ def build_event(
             if page is None:
                 return None
             row.path, row.page_type, row.entity_slug = page.path, page.page_type, page.slug
-            row.referrer_host = referrer_host(event.referrer, own_host)
+            row.referrer_host = referrer_host(event.referrer, own_hosts)
             row.utm_source = _utm(event.utm_source)
             row.utm_medium = _utm(event.utm_medium)
             row.utm_campaign = _utm(event.utm_campaign)
@@ -211,6 +232,16 @@ def build_event(
     return row
 
 
+AUTH_TYPES = ("signup", "login")
+
+
+def _exists(db: Session, page_type: str | None, slug: str | None) -> bool:
+    model = {"cocktail": Cocktail, "ingredient": Ingredient}.get(page_type or "")
+    if model is None or slug is None:
+        return True
+    return db.scalar(select(model.id).where(model.slug == slug, is_public(model))) is not None
+
+
 def record_event(
     db: Session,
     event: EventIn,
@@ -219,17 +250,30 @@ def record_event(
     user_agent: str,
     agent: Agent,
     geo: CountryLookup,
-    own_host: str | None,
-) -> str:
-    """Записать событие; возвращает идентификатор посетителя (для rate-limit)."""
-    visitor = visitor_hash(salt_for(db, today_utc()), ip, user_agent)
+    own_hosts: Sequence[str | None],
+) -> None:
+    """Записать событие (если оно что-то значит для статистики)."""
+    occurred_at = event_time()
+    if event.type in AUTH_TYPES:
+        # Вход и регистрацию можно сопоставить с аккаунтом: случайный идентификатор
+        # не ведёт к остальным событиям этого посетителя.
+        visitor = secrets.token_hex(16)
+    else:
+        visitor = visitor_hash(salt_for(db, occurred_at.date()), ip, user_agent)
     row = build_event(
-        event, visitor=visitor, agent=agent, country=geo.country(ip), own_host=own_host
+        event,
+        visitor=visitor,
+        agent=agent,
+        country=geo.country(ip),
+        own_hosts=own_hosts,
+        occurred_at=occurred_at,
     )
+    if row is not None and not _exists(db, row.page_type, row.entity_slug):
+        # Опечатка или выдуманный адрес: в топ коктейлей и страниц не попадает.
+        row.path, row.page_type, row.entity_slug = "/(not-found)", "not_found", None
     if row is not None:
         db.add(row)
     db.commit()
-    return visitor
 
 
 # --- Метрики --------------------------------------------------------------------
@@ -245,7 +289,7 @@ class Metric:
     value: Any  # SQL-выражение значения измерения
     where: tuple[Any, ...] = ()
     distinct: bool = False  # считать уникальных посетителей дня, а не события
-    types: tuple[str, ...] | None = None
+    types: tuple[str, ...] | None = None  # None — все, кроме входов и регистраций
 
 
 def _prop(name: str) -> Any:
@@ -311,6 +355,8 @@ def compute_daily(
         conditions = [*window, *metric.where, metric.value.is_not(None)]
         if metric.types:
             conditions.append(E.type.in_(metric.types))
+        else:
+            conditions.append(E.type.not_in(AUTH_TYPES))
         stmt = (
             select(_event_day, value, counted).where(and_(*conditions)).group_by(_event_day, value)
         )
@@ -366,15 +412,18 @@ class RollupReport:
 def rollup(db: Session, *, today: date | None = None) -> RollupReport:
     """Свернуть прошедшие дни, удалить старое, пересчитать просмотры коктейлей."""
     today = today or today_utc()
-    yesterday = today - timedelta(days=1)
-    first = db.scalar(select(func.min(_event_day)))
+    midnight = datetime.combine(today, datetime.min.time(), UTC)
+    # Только дни после последнего свёрнутого и до сегодня — по индексу occurred_at,
+    # а не перебором всех событий за 180 дней.
+    last = db.scalar(select(func.max(AnalyticsDaily.day)).where(AnalyticsDaily.metric == ROLLUP))
+    window = [E.occurred_at < midnight]
+    if last is not None:
+        window.append(E.occurred_at >= datetime.combine(last, datetime.min.time(), UTC))
+    found = set(db.scalars(select(_event_day).where(*window).distinct()))
     days: list[date] = []
-    if first is not None and first <= yesterday:
-        done = rolled_days(db, first, yesterday)
-        pending = sorted(
-            set(db.scalars(select(_event_day).where(_event_day <= yesterday).distinct())) - done
-        )
-        for day in pending:
+    if found:
+        done = rolled_days(db, min(found), max(found))
+        for day in sorted(found - done):
             rows = compute_daily(db, day, day)
             values = [
                 {"day": d, "metric": m, "dimension": dim, "value": v, "count": c}
@@ -395,8 +444,11 @@ def rollup(db: Session, *, today: date | None = None) -> RollupReport:
     deleted_salts = db.execute(delete(AnalyticsSalt).where(AnalyticsSalt.day < today)).rowcount
 
     since = datetime.combine(today - timedelta(days=POPULARITY_DAYS), datetime.min.time(), UTC)
+    # Уникальные посетители по дням, а не события: перезагрузки и поток поддельных
+    # просмотров с одного адреса не выводят коктейль в «Популярные».
+    visitor_day = func.concat(E.visitor_hash, ":", cast(_event_day, String))
     views = (
-        select(E.entity_slug.label("slug"), func.count().label("views"))
+        select(E.entity_slug.label("slug"), func.count(func.distinct(visitor_day)).label("views"))
         .where(E.type == "pageview", E.page_type == "cocktail", E.occurred_at >= since)
         .group_by(E.entity_slug)
         .subquery()
